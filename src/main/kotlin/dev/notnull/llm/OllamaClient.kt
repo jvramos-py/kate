@@ -1,5 +1,6 @@
-package dev.notnull
+package dev.notnull.llm
 
+import dev.notnull.config.Config
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
@@ -12,6 +13,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
 enum class ResponseMode { TEXT, VOICE }
@@ -137,7 +139,22 @@ class OllamaClient {
                 )
                 if (mode == ResponseMode.VOICE) {
                     appendLine(
-                        "Formato de voz: responda em no máximo 3 frases curtas e naturais, como numa conversa falada, " +
+                        "Formato de voz: comece a resposta com EXATAMENTE UMA tag de emoção entre colchetes, " +
+                            "seguida de um espaço e da fala. Use somente: " +
+                            "[NEUTRAL] para repouso e informações diretas; " +
+                            "[HAPPY] para alegria, entusiasmo, elogios e boas notícias; " +
+                            "[RELAXED] para sorriso leve, tom amigável e casual; " +
+                            "[SAD] para tristeza, empatia ou frustração leve; " +
+                            "[ANGRY] para irritação, bronca leve ou indignação; " +
+                            "[SURPRISED] para espanto, descoberta inesperada ou dúvida súbita; " +
+                            "[WINK_R] para piscadela com o olho direito, cumplicidade ou brincadeira; " +
+                            "[WINK_L] para piscadela com o olho esquerdo, cumplicidade ou brincadeira; " +
+                            "[SARCASTIC] para ironia, ceticismo, desconfiança ou humor ácido; " +
+                            "[THINKING] ao processar algo complexo, buscar informação ou refletir; " +
+                            "[SHY] para timidez, constrangimento ou ao receber elogio direto. " +
+                            "Nunca invente outra tag, nunca use sinônimos em inglês ou português, " +
+                            "e não coloque colchetes em nenhum outro lugar da resposta. " +
+                            "Depois da tag, responda em no máximo 3 frases curtas e naturais, como numa conversa falada, " +
                             "sem listas, sem markdown, sem URLs e sem símbolos. Pode abrir com uma interjeição curta " +
                             "quando couber. Vá direto ao ponto e mantenha a persona.",
                     )
@@ -160,12 +177,13 @@ class OllamaClient {
                             system = system,
                             stream = false,
                             think = false,
+                            keep_alive = "30m",
                             options =
                                 OllamaOptions(
-                                    num_ctx = 8192,
+                                    num_ctx = if (mode == ResponseMode.VOICE) 4_096 else 8_192,
                                     temperature = if (hasKnowledge) 0.4 else 0.7,
                                     top_p = 0.9,
-                                    num_predict = if (mode == ResponseMode.VOICE) 220 else 700,
+                                    num_predict = if (mode == ResponseMode.VOICE) 120 else 700,
                                 ),
                         ),
                     )
@@ -185,6 +203,8 @@ class OllamaClient {
                 println("Erro na resposta do Ollama: $errorBody")
                 "Bah piá, o Ollama me deu um fora (erro ${response.status.value}): $errorBody"
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             println("Erro detalhado: $e")
             e.printStackTrace()

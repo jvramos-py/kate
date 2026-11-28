@@ -1,4 +1,7 @@
-package dev.notnull
+package dev.notnull.rag
+
+import dev.notnull.llm.OllamaClient
+import dev.notnull.llm.ResponseMode
 
 class RagClient(
     private val ollama: OllamaClient,
@@ -12,7 +15,8 @@ class RagClient(
         val game = GameDetector.detect(question)
         val limit = if (mode == ResponseMode.VOICE) 4 else 6
 
-        if (needsFreshInfo(question)) {
+        // Busca na web é útil no texto, mas em voz ela estoura o orçamento de latência.
+        if (mode == ResponseMode.TEXT && needsFreshInfo(question)) {
             val web = webContext(question, game, limit)
             if (web != null) return web
         }

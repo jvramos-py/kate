@@ -1,5 +1,6 @@
-package dev.notnull
+package dev.notnull.rag
 
+import dev.notnull.config.Config
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.timeout

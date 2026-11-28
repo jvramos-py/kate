@@ -1,4 +1,4 @@
-package dev.notnull
+package dev.notnull.rag
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

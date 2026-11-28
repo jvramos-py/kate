@@ -1,6 +1,10 @@
-package dev.notnull
+package dev.notnull.audio
 
 object SpeechText {
+    private val emotionTag =
+        Regex(
+            "\\s*\\[(?:NEUTRAL|HAPPY|RELAXED|SAD|ANGRY|SURPRISED|WINK_R|WINK_L|SARCASTIC|THINKING|SHY)]\\s*",
+        )
     private val fencedCode = Regex("(?s)(```|~~~)[^\\n]*\\n?(.*?)\\1")
     private val inlineCode = Regex("`([^`]*)`")
     private val image = Regex("!\\[([^]]*)]\\([^)]*\\)")
@@ -28,6 +32,7 @@ object SpeechText {
 
     fun sanitize(text: String): String {
         var s = text
+        s = s.replace(emotionTag, " ")
         s = s.replace(fencedCode, "$2")
         s = s.replace("```", "")
         s = s.replace("~~~", "")

@@ -1,5 +1,6 @@
-package dev.notnull
+package dev.notnull.audio
 
+import dev.notnull.config.Config
 import java.io.File
 import java.util.concurrent.TimeUnit
 

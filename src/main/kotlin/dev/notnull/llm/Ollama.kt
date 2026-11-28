@@ -1,4 +1,4 @@
-package dev.notnull
+package dev.notnull.llm
 
 import kotlinx.serialization.Serializable
 
@@ -10,6 +10,7 @@ data class OllamaRequest(
     val system: String? = null,
     val think: Boolean? = null,
     val options: OllamaOptions? = null,
+    val keep_alive: String? = null,
 )
 
 @Serializable

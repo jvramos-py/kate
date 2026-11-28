@@ -1,6 +1,7 @@
-package dev.notnull
+package dev.notnull.rag
 
 import com.pgvector.PGvector
+import dev.notnull.config.Config
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.jetbrains.exposed.sql.ColumnType

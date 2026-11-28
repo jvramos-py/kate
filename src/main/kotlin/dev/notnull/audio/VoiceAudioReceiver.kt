@@ -1,6 +1,6 @@
 @file:Suppress("DEPRECATION") // AudioReceiver é deprecated no Discord4J e não possui substituto.
 
-package dev.notnull
+package dev.notnull.audio
 
 import discord4j.voice.AudioReceiver
 import io.github.jaredmdobson.concentus.OpusDecoder
@@ -11,7 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
@@ -81,7 +80,7 @@ class VoiceAudioReceiver(
         scope.launch {
             val tempWav = Files.createTempFile("kate_voice_input_${ssrc}_", ".wav").toFile()
             try {
-                writeWavFile(tempWav, pcmBytes, SAMPLE_RATE, 1)
+                AudioPcm.writeWavFile(tempWav, pcmBytes, SAMPLE_RATE, 1)
                 val transcription = whisperClient.transcribe(tempWav)
                 println("📝 [WHISPER] ssrc=$ssrc transcreveu: ${transcription ?: "<vazio>"}")
                 if (!transcription.isNullOrBlank()) {
@@ -253,39 +252,6 @@ class VoiceAudioReceiver(
         val end = to.coerceAtMost(data.size)
         if (start >= end) return ""
         return (start until end).joinToString(" ") { data[it].toUByte().toString(16).padStart(2, '0') }
-    }
-
-    private fun writeWavFile(
-        file: File,
-        pcm16Data: ByteArray,
-        sampleRate: Int,
-        channels: Int,
-    ) {
-        val totalAudioLen = pcm16Data.size.toLong()
-        val totalDataLen = totalAudioLen + 36
-        val byteRate = sampleRate * channels * 2
-
-        val header = ByteArray(44)
-        val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
-
-        buffer.put("RIFF".toByteArray())
-        buffer.putInt(totalDataLen.toInt())
-        buffer.put("WAVE".toByteArray())
-        buffer.put("fmt ".toByteArray())
-        buffer.putInt(16) // Subchunk1Size
-        buffer.putShort(1.toShort()) // PCM format
-        buffer.putShort(channels.toShort())
-        buffer.putInt(sampleRate)
-        buffer.putInt(byteRate)
-        buffer.putShort((channels * 2).toShort()) // BlockAlign
-        buffer.putShort(16.toShort()) // BitsPerSample
-        buffer.put("data".toByteArray())
-        buffer.putInt(totalAudioLen.toInt())
-
-        file.outputStream().use { output ->
-            output.write(header)
-            output.write(pcm16Data)
-        }
     }
 
     private companion object {

@@ -1,4 +1,4 @@
-package dev.notnull
+package dev.notnull.audio
 
 import discord4j.voice.AudioProvider
 import io.github.jaredmdobson.concentus.OpusApplication

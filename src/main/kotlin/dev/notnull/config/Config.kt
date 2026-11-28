@@ -1,8 +1,22 @@
-package dev.notnull
+package dev.notnull.config
 
 object Config {
     val botToken: String?
         get() = envOrNull("BOT_TOKEN")
+
+    /** "discord" (padrão) ou "desktop". */
+    val runMode: String
+        get() = env("KATE_RUN_MODE", "discord").lowercase()
+
+    val desktopWebSocketHost: String
+        get() = env("KATE_DESKTOP_WS_HOST", "localhost")
+
+    val desktopWebSocketPort: Int
+        get() = env("KATE_DESKTOP_WS_PORT", "8765").toIntOrNull() ?: 8765
+
+    /** Teto rígido para começar a responder, medido após a transcrição. */
+    val desktopMaxResponseMs: Long
+        get() = env("KATE_DESKTOP_MAX_RESPONSE_MS", "10000").toLongOrNull() ?: 10_000L
 
     val databaseUrl: String
         get() = env("KATE_DB_URL", "jdbc:postgresql://localhost:5432/kate")

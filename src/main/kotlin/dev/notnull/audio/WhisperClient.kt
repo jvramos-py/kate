@@ -1,5 +1,6 @@
-package dev.notnull
+package dev.notnull.audio
 
+import dev.notnull.config.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File

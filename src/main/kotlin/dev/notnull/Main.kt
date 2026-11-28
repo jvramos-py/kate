@@ -1,5 +1,20 @@
 package dev.notnull
 
+import dev.notnull.audio.Speaker
+import dev.notnull.audio.VoiceAudioProvider
+import dev.notnull.audio.VoiceAudioReceiver
+import dev.notnull.audio.WakeWordMatcher
+import dev.notnull.audio.WhisperClient
+import dev.notnull.avatar.AvatarWebSocketServer
+import dev.notnull.avatar.DesktopRunner
+import dev.notnull.avatar.EmotionTags
+import dev.notnull.config.Config
+import dev.notnull.llm.OllamaClient
+import dev.notnull.llm.ResponseFormatter
+import dev.notnull.llm.ResponseMode
+import dev.notnull.rag.HistoryStore
+import dev.notnull.rag.RagClient
+import dev.notnull.rag.VectorClient
 import discord4j.common.util.Snowflake
 import discord4j.core.DiscordClient
 import discord4j.core.event.domain.interaction.ApplicationCommandInteractionEvent
@@ -14,12 +29,6 @@ import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import kotlinx.coroutines.reactor.mono
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import moe.kyokobot.libdave.natives.DaveNativeBindings
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -29,12 +38,6 @@ import java.util.concurrent.ConcurrentHashMap
 @Suppress("DEPRECATION")
 fun main(): Unit =
     runBlocking {
-        configureDave()
-
-        val botToken =
-            Config.botToken
-                ?: error("Defina a variável de ambiente BOT_TOKEN antes de iniciar a Kate.")
-
         val ollamaClient = OllamaClient()
         val vectorClient = VectorClient()
         val ragClient = RagClient(ollamaClient, vectorClient)
@@ -43,13 +46,33 @@ fun main(): Unit =
                 modelPath = Config.whisperModelPath,
                 whisperCliPath = Config.whisperCliPath,
             )
-        val voiceAudioProvider = VoiceAudioProvider()
         val speakerService =
             Speaker(
                 voiceModelPath = Config.piperVoicePath,
                 outputDir = Config.soundsDir,
             )
         println("🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS")
+
+        if (Config.runMode == "desktop") {
+            val avatar = AvatarWebSocketServer()
+            DesktopRunner(
+                ollamaClient = ollamaClient,
+                vectorClient = vectorClient,
+                ragClient = ragClient,
+                whisperClient = whisperClient,
+                speaker = speakerService,
+                avatar = avatar,
+            ).start()
+            return@runBlocking
+        }
+
+        configureDave()
+
+        val botToken =
+            Config.botToken
+                ?: error("Defina a variável de ambiente BOT_TOKEN antes de iniciar a Kate.")
+
+        val voiceAudioProvider = VoiceAudioProvider()
 
         val activeVoiceConnections = ConcurrentHashMap<Long, VoiceConnection>()
         val activeTextChannels = ConcurrentHashMap<Long, MessageChannel>()
@@ -224,11 +247,12 @@ private fun createVoiceReceiver(
                     knowledgeContext = ragContext?.prompt,
                     mode = ResponseMode.VOICE,
                 )
-            val displayResponse = decorateResponse(response, ragContext, ResponseMode.VOICE)
-            println("🗣️ [VOZ] Resposta da Kate: $response")
+            val (emotion, cleanResponse) = EmotionTags.parse(response)
+            val displayResponse = ResponseFormatter.format(cleanResponse, ragContext, ResponseMode.VOICE)
+            println("🗣️ [VOZ] Resposta da Kate [$emotion]: $cleanResponse")
 
-            saveAndProcessHistory(collectionId, "Usuário", userSpeech, ollamaClient, vectorClient)
-            saveAndProcessHistory(collectionId, "Kate", response, ollamaClient, vectorClient)
+            HistoryStore.append(collectionId, "Usuário", userSpeech, ollamaClient, vectorClient)
+            HistoryStore.append(collectionId, "Kate", cleanResponse, ollamaClient, vectorClient)
 
             activeTextChannels[guildId]?.createMessage("🎙️ **Kate:** $displayResponse")?.subscribe()
 
@@ -284,7 +308,9 @@ suspend fun handleMessage(
                 knowledgeContext = ragContext?.prompt,
                 mode = ResponseMode.TEXT,
             )
-        displayResponse = decorateResponse(response, ragContext, ResponseMode.TEXT)
+        val (_, cleanResponse) = EmotionTags.parse(response)
+        response = cleanResponse
+        displayResponse = ResponseFormatter.format(cleanResponse, ragContext, ResponseMode.TEXT)
     }
 
     if (displayResponse != null) {
@@ -292,97 +318,8 @@ suspend fun handleMessage(
         println("[DEBUG] Respondendo $content com $response")
     }
 
-    saveAndProcessHistory(collectionId, author.username, content, ollamaClient, vectorClient)
+    HistoryStore.append(collectionId, author.username, content, ollamaClient, vectorClient)
     if (response != null) {
-        saveAndProcessHistory(collectionId, "Kate", response, ollamaClient, vectorClient)
+        HistoryStore.append(collectionId, "Kate", response, ollamaClient, vectorClient)
     }
 }
-
-fun decorateResponse(
-    response: String,
-    ragContext: RagContext?,
-    mode: ResponseMode,
-): String {
-    if (ragContext == null) return response
-
-    var text = response.trim()
-    if (ragContext.hasSpoiler && !text.startsWith("⚠️") && !text.lowercase().contains("spoiler")) {
-        text =
-            if (mode == ResponseMode.VOICE) {
-                "Aviso de spoiler. $text"
-            } else {
-                "⚠️ **Aviso de spoiler:** o conteúdo abaixo pode revelar chefes, história ou finais.\n\n$text"
-            }
-    }
-
-    if (mode == ResponseMode.TEXT && ragContext.sources.isNotEmpty()) {
-        val header = if (ragContext.fromWeb) "🌐 **Fontes (web):**" else "📚 **Fontes:**"
-        val block = "\n\n$header\n${ragContext.sourcesText()}"
-        val budget = MAX_DISCORD_MESSAGE_LENGTH - block.length
-        if (budget > 0) {
-            if (text.length > budget) text = text.take(budget - 1) + "…"
-            text += block
-        } else {
-            text = text.take(MAX_DISCORD_MESSAGE_LENGTH - 1) + "…"
-        }
-    }
-
-    return text
-}
-
-suspend fun saveAndProcessHistory(
-    collectionId: String,
-    userName: String,
-    messageContent: String,
-    ollamaClient: OllamaClient,
-    vectorClient: VectorClient,
-) {
-    val chatData = vectorClient.getChatDocument(collectionId)
-    val metadata = chatData?.second
-
-    var summary = metadata?.get("summary")?.jsonPrimitive?.content ?: ""
-    val messages =
-        metadata
-            ?.get("messages")
-            ?.jsonArray
-            ?.map { it.jsonPrimitive.content }
-            ?.toMutableList()
-            ?: mutableListOf()
-
-    messages.add("$userName: $messageContent")
-
-    if (messages.size > MAX_HISTORY_MESSAGES) {
-        val oldest = messages.removeAt(0)
-        println("[DEBUG] Sumarizando mensagem antiga: ${oldest.take(30)}...")
-        summary = ollamaClient.updateSummary(summary.ifBlank { null }, oldest)
-    }
-
-    val newDocument =
-        buildString {
-            if (summary.isNotBlank()) {
-                append("Resumo da conversa anterior: $summary\n\n")
-            }
-            append("Mensagens recentes:\n")
-            append(messages.joinToString("\n"))
-        }
-
-    val docEmbed = ollamaClient.getEmbeddings(newDocument) ?: return
-
-    val newMetadata =
-        buildJsonObject {
-            put("summary", summary)
-            put("messages", JsonArray(messages.map { JsonPrimitive(it) }))
-        }
-
-    vectorClient.addDocument(
-        collectionId = collectionId,
-        id = collectionId,
-        embedding = docEmbed,
-        document = newDocument,
-        metadata = newMetadata,
-    )
-    println("[DEBUG] Estado do chat atualizado no documento único.")
-}
-
-private const val MAX_DISCORD_MESSAGE_LENGTH = 2000
-private const val MAX_HISTORY_MESSAGES = 19

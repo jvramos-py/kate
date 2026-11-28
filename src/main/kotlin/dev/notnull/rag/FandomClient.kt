@@ -1,4 +1,4 @@
-package dev.notnull
+package dev.notnull.rag
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO

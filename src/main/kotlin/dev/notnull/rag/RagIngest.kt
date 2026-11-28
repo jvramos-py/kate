@@ -1,5 +1,6 @@
-package dev.notnull
+package dev.notnull.rag
 
+import dev.notnull.llm.OllamaClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.milliseconds

@@ -62,7 +62,7 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
    ```bash
    ollama create kate -f kate.mf
    ollama pull embeddinggemma
-   ollama pull gemma4:e4b
+   ollama pull qwen3.5:4b
    ```
 
 6. Rode a aplicação:
@@ -70,6 +70,96 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
    ```bash
    ./gradlew run
    ```
+
+## Modo desktop (avatar 3D no Godot)
+
+O modo desktop roda a Kate **no host**, sem Discord, e conversa com um frontend
+3D via WebSocket. Ele reaproveita o mesmo pipeline de IA (Ollama, RAG, Whisper,
+Piper e detecção da palavra de ativação).
+
+```bash
+KATE_RUN_MODE=desktop ./gradlew run
+```
+
+Ou, com as variáveis exportadas:
+
+```bash
+set -a && source .env && set +a
+export KATE_RUN_MODE=desktop
+./gradlew run
+```
+
+Variáveis específicas:
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `KATE_RUN_MODE` | `discord` | `discord` ou `desktop` |
+| `KATE_DESKTOP_WS_HOST` | `localhost` | host do servidor WebSocket |
+| `KATE_DESKTOP_WS_PORT` | `8765` | porta do servidor WebSocket |
+| `KATE_DESKTOP_MAX_RESPONSE_MS` | `10000` | teto para começar a responder, medido após a transcrição |
+
+O avatar deve conectar em `ws://localhost:8765`. A Kate envia JSON como:
+
+```json
+{"emotion": "happy", "mouth_open": 0.75}
+```
+
+- `mouth_open`: `0.0` a `1.0`, calculado pelo RMS do áudio durante a fala
+  e suavizado para não tremer.
+
+O modelo é instruído a iniciar a resposta em voz com **exatamente uma** tag.
+A tag é removida antes do TTS e enviada separadamente ao avatar. Tags inválidas
+ou ausentes caem para `neutral`. O mesmo tratamento vale para a voz do Discord,
+para a tag nunca ser falada.
+
+| Tag no LLM | `emotion` no JSON | BlendShapes no Godot |
+| --- | --- | --- |
+| `[NEUTRAL]` | `neutral` | todos os pesos em `0.0` |
+| `[HAPPY]` | `happy` | `Joy: 1.0` |
+| `[RELAXED]` | `relaxed` | `Fun: 0.8` |
+| `[SAD]` | `sad` | `Sorrow: 1.0` |
+| `[ANGRY]` | `angry` | `Angry: 1.0` |
+| `[SURPRISED]` | `surprised` | `Surprised: 1.0` (fallback `Fun: 0.4` + `A: 0.3`) |
+| `[WINK_R]` | `wink_r` | `Blink_R: 1.0` + `Joy: 0.5` |
+| `[WINK_L]` | `wink_l` | `Blink_L: 1.0` + `Joy: 0.5` |
+| `[SARCASTIC]` | `sarcastic` | `Angry: 0.4` + `Blink_L: 0.45` + `LookLeft: 0.6` |
+| `[THINKING]` | `thinking` | `LookUp: 0.7` + `Sorrow: 0.2` + cabeça inclinada 5° |
+| `[SHY]` | `shy` | `Sorrow: 0.35` + `Joy: 0.45` + `LookDown: 0.4` |
+
+O VRM usado não tem BlendShapes de olhar (`LookLeft`/`LookUp`/`LookDown`);
+esses casos são aproximados por uma rotação suave da cabeça no Godot.
+Os nomes reais no modelo são prefixados (`Fcl_ALL_Joy`, `Fcl_MTH_A`,
+`Fcl_EYE_Close_L`), e o frontend normaliza e resolve esses aliases.
+
+### Teto de latência
+
+O modo desktop tenta **começar a falar em até 10 s** após o fim da fala do
+usuário (`KATE_DESKTOP_MAX_RESPONSE_MS`). Para isso:
+
+- a resposta de voz é curta (`num_predict=120`, `num_ctx=4096`);
+- a busca web é desativada em respostas faladas;
+- se sobrarem menos de ~6 s, o RAG é pulado;
+- o histórico é salvo em background, depois de iniciar a fala;
+- se o LLM não responder a tempo, a Kate usa uma resposta fallback já
+  sintetizada na inicialização: "Tô pensando, me dá um segundo." (emoção
+  `thinking`).
+
+O teto vale para o **início do áudio**. A duração da fala depende do tamanho da
+resposta. Os logs mostram o tempo de cada etapa (`contexto+RAG`, `LLM`, `TTS`,
+`total até falar`).
+
+Fluxo do modo desktop:
+
+1. microfone local (`javax.sound.sampled`, 16 kHz mono) detecta uma frase;
+2. Whisper transcreve e `WakeWordMatcher` verifica se a Kate foi chamada;
+3. Ollama + RAG geram a resposta, com tag de emoção;
+4. Piper gera o WAV e a `SourceDataLine` reproduz localmente;
+5. o RMS de cada bloco vira `mouth_open` e é enviado ao WebSocket.
+
+> O modo desktop precisa de microfone e placa de som no host. Ele não roda
+> dentro do container `kate` do Docker Compose, que não tem esses dispositivos.
+> Envie `ping` pela conexão WebSocket para receber o estado atual
+> (`mouth_open = 0.0`).
 
 ## Docker
 
@@ -92,7 +182,7 @@ docker compose up -d --build
 docker compose logs -f kate
 ```
 
-O serviço `ollama-models` baixa `gemma4:e4b`, cria o modelo `kate` a partir do
+O serviço `ollama-models` baixa `qwen3.5:4b`, cria o modelo `kate` a partir do
 `kate.mf` e baixa o modelo de embeddings. A primeira execução pode demorar
 bastante por causa do download dos modelos (~10 GB).
 
@@ -342,7 +432,13 @@ O projeto usa `ktlint` no build para manter o estilo do código.
 ## Estrutura
 
 ```text
-src/main/kotlin/          Código principal do bot, RAG, voz e clientes HTTP
+src/main/kotlin/dev/notnull/
+  Main.kt               Entrada Discord/desktop
+  config/               Configuração por variáveis de ambiente
+  audio/                Microfone, TTS, Whisper, PCM e voz do Discord
+  avatar/               Servidor WebSocket e orquestração do modo desktop
+  llm/                  Cliente Ollama, modelos e formatação da resposta
+  rag/                  Ingestão, busca vetorial, Fandom/SearXNG e histórico
 src/main/java/            Patch local do PacketTransformer do Discord4J
 src/main/resources/       Logback e modelos de voz (não versionados)
 lavalink/sounds/          Pasta de áudio (TTS gerado e som de introdução)
