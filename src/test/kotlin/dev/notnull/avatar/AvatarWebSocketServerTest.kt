@@ -97,6 +97,7 @@ class AvatarWebSocketServerTest {
                             ollamaModel = active.ollamaModel,
                         )
                     },
+                    onListAudioInputs = { listOf("Default Mic", "USB Headset Mic") },
                 )
 
             server.start()
@@ -162,6 +163,17 @@ class AvatarWebSocketServerTest {
                 assertFalse(secondReply.fallbackEnabled)
                 assertEquals("kate-final", secondReply.ollamaModel)
                 assertEquals("ollama:kate-final", llm.generateResponse("hi"))
+
+                // Verify list_audio_inputs returns devices only to the requesting session
+                val listInputsPayload = json.encodeToString(ControlMessage.listAudioInputs())
+                settingsSocket.sendText(listInputsPayload, true).join()
+                val audioInputsReply =
+                    json.decodeFromString<AudioInputsResponse>(withTimeout(5_000) { settingsMessages.receive() })
+                assertEquals(AvatarWebSocketServer.TYPE_AUDIO_INPUTS, audioInputsReply.type)
+                assertEquals(listOf("Default Mic", "USB Headset Mic"), audioInputsReply.devices)
+
+                delay(100)
+                assertNull(avatarMessages.tryReceive().getOrNull())
             } finally {
                 runCatching { avatarSocket?.sendClose(WebSocket.NORMAL_CLOSURE, "done")?.join() }
                 runCatching { settingsSocket?.sendClose(WebSocket.NORMAL_CLOSURE, "done")?.join() }

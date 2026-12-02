@@ -53,6 +53,7 @@ dependencies {
 
     implementation("io.github.jaredmdobson:concentus:1.0.2")
     implementation("org.jsoup:jsoup:1.24.1")
+    implementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
 
     testImplementation(kotlin("test"))
 }

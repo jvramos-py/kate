@@ -28,8 +28,11 @@ data class ConfigSnapshot(
     val whisperModelPath: String,
     val whisperCliPath: String,
     val piperVoicePath: String,
+    val tinyVocaModelDir: String,
+    val ttsProvider: String,
     val soundsDir: String,
     val introSoundPath: String,
+    val audioInputDevice: String? = null,
 )
 
 @Serializable
@@ -40,6 +43,7 @@ private data class DesktopConfigFile(
     val ollamaModel: String? = null,
     val wsHost: String? = null,
     val wsPort: Int? = null,
+    val audioInputDevice: String? = null,
 )
 
 object Config {
@@ -116,11 +120,21 @@ object Config {
     val piperVoicePath: String
         get() = snapshot.get().piperVoicePath
 
+    val tinyVocaModelDir: String
+        get() = snapshot.get().tinyVocaModelDir
+
+    /** "auto" (padrão: tiny-voca-ptbr com fallback para piper) ou "piper". */
+    val ttsProvider: String
+        get() = snapshot.get().ttsProvider
+
     val soundsDir: String
         get() = snapshot.get().soundsDir
 
     val introSoundPath: String
         get() = snapshot.get().introSoundPath
+
+    val audioInputDevice: String?
+        get() = snapshot.get().audioInputDevice
 
     fun current(): ConfigSnapshot = snapshot.get()
 
@@ -209,6 +223,11 @@ object Config {
                 ?: desktopConfig?.googleApiKey?.trim()?.takeIf { it.isNotEmpty() }
                 ?: (dotenvOrNull("GOOGLE_API_KEY") ?: dotenvOrNull("GEMINI_API_KEY") ?: dotenvOrNull("GOOGLE_AI_STUDIO_API_KEY"))
 
+        val resolvedAudioInputDevice =
+            shellOrNull("KATE_AUDIO_INPUT_DEVICE")
+                ?: desktopConfig?.audioInputDevice?.trim()?.takeIf { it.isNotEmpty() }
+                ?: dotenvOrNull("KATE_AUDIO_INPUT_DEVICE")
+
         return ConfigSnapshot(
             botToken = shellOrNull("BOT_TOKEN") ?: dotenvOrNull("BOT_TOKEN"),
             verbose = (shellOrNull("KATE_VERBOSE") ?: dotenvOrNull("KATE_VERBOSE"))?.lowercase() in setOf("1", "true", "yes", "on"),
@@ -216,7 +235,7 @@ object Config {
             desktopWebSocketHost = resolveString("KATE_DESKTOP_WS_HOST", desktopConfig?.wsHost, "localhost"),
             desktopWebSocketPort = resolvePort("KATE_DESKTOP_WS_PORT", desktopConfig?.wsPort, 8765),
             desktopMaxResponseMs =
-                (shellOrNull("KATE_DESKTOP_MAX_RESPONSE_MS") ?: dotenvOrNull("KATE_DESKTOP_MAX_RESPONSE_MS"))?.toLongOrNull() ?: 10_000L,
+                (shellOrNull("KATE_DESKTOP_MAX_RESPONSE_MS") ?: dotenvOrNull("KATE_DESKTOP_MAX_RESPONSE_MS"))?.toLongOrNull() ?: 15_000L,
             databaseUrl = resolveEnvOnly("KATE_DB_URL", "jdbc:postgresql://localhost:5432/kate"),
             databaseUser = resolveEnvOnly("KATE_DB_USER", "kate"),
             databasePassword = resolveEnvOnly("KATE_DB_PASSWORD", "kate"),
@@ -231,8 +250,11 @@ object Config {
             whisperModelPath = resolveEnvOnly("WHISPER_MODEL_PATH", "models/ggml-base.bin"),
             whisperCliPath = resolveEnvOnly("WHISPER_CLI_PATH", "/usr/bin/whisper-cli"),
             piperVoicePath = resolveEnvOnly("PIPER_VOICE_PATH", "src/main/resources/voices/pt_BR-dii-high.onnx"),
+            tinyVocaModelDir = resolveEnvOnly("KATE_TINY_VOCA_DIR", "models/tiny-voca-ptbr"),
+            ttsProvider = resolveEnvOnly("KATE_TTS_PROVIDER", "auto").lowercase(),
             soundsDir = soundsDirValue,
             introSoundPath = resolveEnvOnly("KATE_INTRO_SOUND", "$soundsDirValue/voce-nao-tem-aura.mp3"),
+            audioInputDevice = resolvedAudioInputDevice,
         )
     }
 

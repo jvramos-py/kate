@@ -54,7 +54,7 @@ class GoogleAiClient(
                                 ),
                             generationConfig =
                                 GoogleGenerationConfig(
-                                    maxOutputTokens = if (mode == ResponseMode.VOICE) 120 else 700,
+                                    maxOutputTokens = if (mode == ResponseMode.VOICE) 220 else 700,
                                 ),
                         ),
                     )

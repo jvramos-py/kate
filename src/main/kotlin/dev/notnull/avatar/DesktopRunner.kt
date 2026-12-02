@@ -4,9 +4,9 @@ import dev.notnull.KateLog
 import dev.notnull.audio.LocalAudioPlayer
 import dev.notnull.audio.LocalMicrophone
 import dev.notnull.audio.Speaker
-import dev.notnull.audio.WakeWordMatcher
 import dev.notnull.audio.WhisperClient
 import dev.notnull.config.Config
+import dev.notnull.config.ConfigSnapshot
 import dev.notnull.llm.LlmClient
 import dev.notnull.llm.OllamaClient
 import dev.notnull.llm.ResponseFormatter
@@ -25,12 +25,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -50,19 +52,39 @@ class DesktopRunner(
     private val backgroundScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val historyMutex = Mutex()
     private var fallbackSpeechFile: File? = null
+
+    @Volatile
+    private var lastResponseFinishedAt: Long = 0L
+
+    private val isSpeaking = AtomicBoolean(false)
+
+    @Volatile
+    private var activeAudioInputDevice: String? = Config.audioInputDevice
+
     private val microphone =
         LocalMicrophone(
             whisperClient = whisperClient,
-            isSpeakingProvider = player::isPlaying,
+            isSpeakingProvider = { isSpeaking.get() || player.isPlaying() },
             onSpeechRecognized = ::handleSpeech,
+            initialDeviceName = activeAudioInputDevice,
         )
+
+    fun onConfigReloaded(snapshot: ConfigSnapshot) {
+        if (snapshot.audioInputDevice != activeAudioInputDevice) {
+            activeAudioInputDevice = snapshot.audioInputDevice
+            KateLog.info {
+                "🎤 [DESKTOP] Alterando entrada de áudio para: ${activeAudioInputDevice ?: "padrão do sistema"}"
+            }
+            microphone.restart(activeAudioInputDevice)
+        }
+    }
 
     suspend fun start() {
         try {
             avatar.start()
             fallbackSpeechFile =
                 withContext(Dispatchers.IO) {
-                    speaker.generateSpeech(FALLBACK_TEXT, "kate_desktop_fallback.wav")
+                    speaker.generateSpeech(FALLBACK_TEXT, "kate_desktop_fallback.wav", "thinking")
                 }
             if (fallbackSpeechFile == null) {
                 KateLog.warn { "⚠️ [DESKTOP] Não foi possível pré-sintetizar a resposta fallback" }
@@ -79,12 +101,37 @@ class DesktopRunner(
     }
 
     private suspend fun handleSpeech(text: String) {
-        val startedAt = System.currentTimeMillis()
-        KateLog.info { "🎤 [DESKTOP] Ouvi: $text" }
-        if (!WakeWordMatcher.isCalled(text)) {
-            KateLog.debug { "[DEBUG] Fala não chamou a Kate. Ignorando." }
+        if (isSpeaking.get()) {
+            KateLog.debug { "🔇 [DESKTOP] Ignorando captura enquanto Kate está falando: $text" }
             return
         }
+
+        val startedAt = System.currentTimeMillis()
+        KateLog.info { "🎤 [DESKTOP] Ouvi: $text" }
+
+        val cleanText =
+            when (val decision = DesktopConversationPolicy.evaluate(text, startedAt, lastResponseFinishedAt)) {
+                DesktopConversationPolicy.SpeechDecision.Ignore -> {
+                    KateLog.debug { "[DEBUG] Fala ignorada (fora da janela ativa ou alucinação de silêncio)." }
+                    return
+                }
+
+                DesktopConversationPolicy.SpeechDecision.CloseSession -> {
+                    lastResponseFinishedAt = 0L
+                    avatar.send(EmotionTags.DEFAULT, 0f)
+                    KateLog.info { "👋 [DESKTOP] Janela de conversa encerrada por despedida." }
+                    return
+                }
+
+                is DesktopConversationPolicy.SpeechDecision.Process -> {
+                    if (decision.triggeredByActiveWindow) {
+                        KateLog.debug { "💬 [DESKTOP] Continuando conversa na janela ativa sem wake word." }
+                    }
+                    decision.text
+                }
+            }
+
+        avatar.send("thinking", 0f)
 
         val deadline = startedAt + Config.desktopMaxResponseMs
         try {
@@ -98,7 +145,7 @@ class DesktopRunner(
                 val ragDeferred =
                     async {
                         when {
-                            GameDetector.detect(text) == null -> {
+                            GameDetector.detect(cleanText) == null -> {
                                 KateLog.debug { "⚡ [DESKTOP] RAG pulado: nenhum jogo detectado" }
                                 null
                             }
@@ -109,7 +156,7 @@ class DesktopRunner(
                             }
 
                             else -> {
-                                ragClient.retrieve(text, ResponseMode.VOICE)
+                                ragClient.retrieve(cleanText, ResponseMode.VOICE)
                             }
                         }
                     }
@@ -124,7 +171,7 @@ class DesktopRunner(
             val response =
                 withTimeout(llmBudget.milliseconds) {
                     llm.generateResponse(
-                        prompt = text,
+                        prompt = cleanText,
                         context = context,
                         knowledgeContext = ragContext?.prompt,
                         mode = ResponseMode.VOICE,
@@ -136,16 +183,16 @@ class DesktopRunner(
             val speechText = ResponseFormatter.format(cleanResponse, ragContext, ResponseMode.VOICE)
             KateLog.info { "🗣️ [DESKTOP] [$emotion] $cleanResponse" }
             avatar.send(emotion, 0f)
-            queueHistory(text, cleanResponse)
+            queueHistory(cleanText, cleanResponse)
 
-            val speechFile = speaker.generateSpeech(speechText, "kate_desktop_${System.currentTimeMillis()}.wav")
+            val speechFile = speaker.generateSpeech(speechText, "kate_desktop_${System.currentTimeMillis()}.wav", emotion)
             KateLog.debug { "⏱️ [DESKTOP] TTS: ${elapsed(startedAt)}ms" }
             speak(speechFile, emotion)
             KateLog.info { "🔊 [DESKTOP] Resposta final: $speechText (${elapsed(startedAt)}ms)" }
         } catch (_: TimeoutCancellationException) {
             KateLog.warn { "⚠️ [DESKTOP] Limite de ${Config.desktopMaxResponseMs}ms atingido; usando fallback" }
             avatar.send("thinking", 0f)
-            queueHistory(text, FALLBACK_TEXT)
+            queueHistory(cleanText, FALLBACK_TEXT)
             speak(fallbackSpeechFile, "thinking")
             KateLog.info { "🔊 [DESKTOP] Resposta final (fallback): $FALLBACK_TEXT (${elapsed(startedAt)}ms)" }
         } catch (e: Exception) {
@@ -162,13 +209,20 @@ class DesktopRunner(
         file: File?,
         emotion: String,
     ) {
-        if (file != null && file.exists()) {
-            player.play(file) { mouth -> avatar.send(emotion, mouth) }
-        } else {
-            KateLog.error { "❌ Falha ao sintetizar voz da Kate" }
-            avatar.send(emotion, 0f)
+        isSpeaking.set(true)
+        try {
+            if (file != null && file.exists()) {
+                player.play(file) { mouth -> avatar.send(emotion, mouth) }
+            } else {
+                KateLog.error { "❌ Falha ao sintetizar voz da Kate" }
+                avatar.send(emotion, 0f)
+            }
+            avatar.send(EmotionTags.DEFAULT, 0f)
+            delay(POST_SPEECH_COOLDOWN_MS.milliseconds)
+            lastResponseFinishedAt = System.currentTimeMillis()
+        } finally {
+            isSpeaking.set(false)
         }
-        avatar.send("neutral", 0f)
     }
 
     private fun queueHistory(
@@ -198,5 +252,6 @@ class DesktopRunner(
         const val TTS_RESERVE_MS = 2_000L
         const val SAFETY_MARGIN_MS = 300L
         const val MIN_LLM_MS = 1_500L
+        const val POST_SPEECH_COOLDOWN_MS = 300L
     }
 }

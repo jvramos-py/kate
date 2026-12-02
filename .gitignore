@@ -16,6 +16,7 @@ out/
 
 # Modelos e binários grandes (veja o README para baixar)
 models/
+models/tiny-voca-ptbr/
 src/main/resources/voices/
 *.onnx
 *.bin

@@ -12,7 +12,10 @@ data class ControlMessage(
 ) {
     companion object {
         const val RELOAD_CONFIG = "reload_config"
+        const val LIST_AUDIO_INPUTS = "list_audio_inputs"
 
         fun reloadConfig(): ControlMessage = ControlMessage(type = RELOAD_CONFIG)
+
+        fun listAudioInputs(): ControlMessage = ControlMessage(type = LIST_AUDIO_INPUTS)
     }
 }

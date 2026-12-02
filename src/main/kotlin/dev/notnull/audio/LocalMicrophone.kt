@@ -25,10 +25,14 @@ class LocalMicrophone(
     private val whisperClient: WhisperClient,
     private val isSpeakingProvider: () -> Boolean,
     private val onSpeechRecognized: suspend (String) -> Unit,
+    initialDeviceName: String? = null,
 ) {
     private val format = AudioFormat(SAMPLE_RATE.toFloat(), 16, 1, true, false)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val pcm = ByteArrayOutputStream()
+
+    @Volatile
+    private var currentDeviceName: String? = initialDeviceName?.trim()?.takeIf { it.isNotEmpty() }
 
     @Volatile
     private var running = false
@@ -48,7 +52,7 @@ class LocalMicrophone(
         if (running) return true
         val line =
             try {
-                AudioSystem.getLine(DataLine.Info(TargetDataLine::class.java, format)) as TargetDataLine
+                openTargetDataLine(currentDeviceName)
             } catch (e: Exception) {
                 KateLog.error { "❌ [MIC] Nenhum microfone disponível: ${e.message}" }
                 return false
@@ -64,17 +68,48 @@ class LocalMicrophone(
         running = true
         scope.launch { captureLoop(line) }
         scope.launch { silenceLoop() }
-        KateLog.debug { "🎤 [MIC] Microfone local ativo (${SAMPLE_RATE} Hz, mono)" }
+        KateLog.debug {
+            "🎤 [MIC] Microfone local ativo (${SAMPLE_RATE} Hz, mono, dispositivo=${currentDeviceName ?: "padrão"})"
+        }
         return true
     }
 
     fun stop() {
         if (!running) return
         running = false
+        hasSpeech = false
+        synchronized(pcm) { pcm.reset() }
         runCatching { line?.stop() }
         runCatching { line?.close() }
         line = null
         KateLog.debug { "🎤 [MIC] Microfone local desativado" }
+    }
+
+    fun restart(deviceName: String? = currentDeviceName): Boolean {
+        stop()
+        currentDeviceName = deviceName?.trim()?.takeIf { it.isNotEmpty() }
+        return start()
+    }
+
+    private fun openTargetDataLine(deviceName: String?): TargetDataLine {
+        val info = DataLine.Info(TargetDataLine::class.java, format)
+        val requested = deviceName?.trim()?.takeIf { it.isNotEmpty() }
+        if (requested != null) {
+            val mixerInfo =
+                AudioSystem
+                    .getMixerInfo()
+                    .firstOrNull { candidate ->
+                        candidate.name == requested &&
+                            runCatching { AudioSystem.getMixer(candidate).isLineSupported(info) }
+                                .getOrDefault(false)
+                    }
+            if (mixerInfo != null) {
+                KateLog.info { "🎤 [MIC] Usando dispositivo de entrada: ${mixerInfo.name}" }
+                return AudioSystem.getMixer(mixerInfo).getLine(info) as TargetDataLine
+            }
+            KateLog.warn { "⚠️ [MIC] Dispositivo \"$requested\" não encontrado; usando entrada padrão." }
+        }
+        return AudioSystem.getLine(info) as TargetDataLine
     }
 
     private suspend fun captureLoop(line: TargetDataLine) {
@@ -85,7 +120,13 @@ class LocalMicrophone(
                 delay(10.milliseconds)
                 continue
             }
-            if (isSpeakingProvider()) continue
+            if (isSpeakingProvider()) {
+                hasSpeech = false
+                synchronized(pcm) {
+                    if (pcm.size() > 0) pcm.reset()
+                }
+                continue
+            }
 
             val rms = rms16(buffer, read)
             synchronized(pcm) { pcm.write(buffer, 0, read) }
@@ -158,13 +199,27 @@ class LocalMicrophone(
         return if (count == 0) 0.0 else sqrt(sumSquares / count)
     }
 
-    private companion object {
-        const val SAMPLE_RATE = 16_000
-        const val BUFFER_BYTES = 3_200 // 100 ms de áudio mono 16-bit
-        const val VOICE_RMS_THRESHOLD = 150.0
-        const val SILENCE_TIMEOUT_MS = 800L
-        const val SILENCE_CHECK_INTERVAL_MS = 100L
-        const val MAX_PHRASE_MS = 15_000L
-        const val MIN_SPEECH_BYTES = 12_800 // 400 ms
+    companion object {
+        private const val SAMPLE_RATE = 16_000
+        private const val BUFFER_BYTES = 3_200 // 100 ms de áudio mono 16-bit
+        private const val VOICE_RMS_THRESHOLD = 150.0
+        private const val SILENCE_TIMEOUT_MS = 1_100L
+        private const val SILENCE_CHECK_INTERVAL_MS = 100L
+        private const val MAX_PHRASE_MS = 15_000L
+        private const val MIN_SPEECH_BYTES = 12_800 // 400 ms
+
+        fun listInputDevices(): List<String> {
+            val format = AudioFormat(SAMPLE_RATE.toFloat(), 16, 1, true, false)
+            val info = DataLine.Info(TargetDataLine::class.java, format)
+            return runCatching {
+                AudioSystem
+                    .getMixerInfo()
+                    .filter { mixerInfo ->
+                        runCatching { AudioSystem.getMixer(mixerInfo).isLineSupported(info) }
+                            .getOrDefault(false)
+                    }.map { it.name }
+                    .distinct()
+            }.getOrDefault(emptyList())
+        }
     }
 }

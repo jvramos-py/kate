@@ -235,4 +235,64 @@ class ConfigTest {
         assertEquals("gemini-updated", updated.googleModel)
         assertEquals("kate-v2", Config.ollamaModel)
     }
+
+    @Test
+    fun `desktopMaxResponseMs defaults to 15000ms and respects override`() {
+        val dotenvPath = tempDir.resolve(".env")
+        val configPath = tempDir.resolve("config.json")
+
+        val defaults =
+            Config.load(
+                env = { null },
+                dotenvPath = dotenvPath,
+                configPath = configPath,
+            )
+        assertEquals(15_000L, defaults.desktopMaxResponseMs)
+
+        val overridden =
+            Config.load(
+                env = { key -> if (key == "KATE_DESKTOP_MAX_RESPONSE_MS") "18500" else null },
+                dotenvPath = dotenvPath,
+                configPath = configPath,
+            )
+        assertEquals(18_500L, overridden.desktopMaxResponseMs)
+    }
+
+    @Test
+    fun `audioInputDevice follows shell over config json over dotenv precedence`() {
+        val dotenvPath = tempDir.resolve(".env")
+        Files.writeString(dotenvPath, "KATE_AUDIO_INPUT_DEVICE=Mic Dotenv\n")
+
+        val configPath = tempDir.resolve("config.json")
+        Files.writeString(configPath, """{"audioInputDevice": "Mic Json"}""")
+
+        assertNull(
+            Config
+                .load(
+                    env = { null },
+                    dotenvPath = tempDir.resolve("missing.env"),
+                    configPath = tempDir.resolve("missing.json"),
+                ).audioInputDevice,
+        )
+
+        assertEquals(
+            "Mic Json",
+            Config
+                .load(
+                    env = { null },
+                    dotenvPath = dotenvPath,
+                    configPath = configPath,
+                ).audioInputDevice,
+        )
+
+        assertEquals(
+            "Mic Shell",
+            Config
+                .load(
+                    env = { key -> if (key == "KATE_AUDIO_INPUT_DEVICE") "Mic Shell" else null },
+                    dotenvPath = dotenvPath,
+                    configPath = configPath,
+                ).audioInputDevice,
+        )
+    }
 }
