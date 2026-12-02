@@ -16,6 +16,7 @@ data class KateConfig(
     val wsPort: Int = DEFAULT_WS_PORT,
     val customVrmPath: String? = null,
     val expressionStrength: Double = DEFAULT_EXPRESSION_STRENGTH,
+    val audioInputDevice: String? = null,
 ) {
     companion object {
         const val PROVIDER_GOOGLE = "google"

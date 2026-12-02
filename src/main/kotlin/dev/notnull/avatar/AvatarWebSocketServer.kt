@@ -1,6 +1,7 @@
 package dev.notnull.avatar
 
 import dev.notnull.KateLog
+import dev.notnull.audio.LocalMicrophone
 import dev.notnull.config.Config
 import dev.notnull.shared.AvatarState
 import dev.notnull.shared.ControlMessage
@@ -40,6 +41,12 @@ data class ConfigReloadedResponse(
 )
 
 @Serializable
+data class AudioInputsResponse(
+    val type: String = AvatarWebSocketServer.TYPE_AUDIO_INPUTS,
+    val devices: List<String>,
+)
+
+@Serializable
 private data class ConfigReloadErrorResponse(
     val type: String = AvatarWebSocketServer.TYPE_CONFIG_RELOAD_ERROR,
     val message: String,
@@ -48,7 +55,7 @@ private data class ConfigReloadErrorResponse(
 /**
  * Servidor WebSocket consumido pelo avatar 3D (Tauri / Godot).
  * Envia estados JSON (`{"emotion":"happy","mouth_open":0.75}`) e aceita comandos
- * de controle como `"ping"` e `{"type":"reload_config"}`.
+ * de controle como `"ping"`, `{"type":"reload_config"}` e `{"type":"list_audio_inputs"}`.
  */
 class AvatarWebSocketServer(
     private val host: String = Config.desktopWebSocketHost,
@@ -62,6 +69,7 @@ class AvatarWebSocketServer(
             ollamaModel = snapshot.ollamaModel,
         )
     },
+    private val onListAudioInputs: () -> List<String> = { LocalMicrophone.listInputDevices() },
 ) {
     private val json =
         Json {
@@ -87,8 +95,11 @@ class AvatarWebSocketServer(
                                     val text = frame.readText().trim()
                                     if (text.equals("ping", ignoreCase = true)) {
                                         sendState(lastEmotion, 0f)
-                                    } else if (isReloadConfigMessage(text)) {
-                                        handleReloadConfig(this)
+                                    } else {
+                                        when (parseControlType(text)) {
+                                            ControlMessage.RELOAD_CONFIG -> handleReloadConfig(this)
+                                            ControlMessage.LIST_AUDIO_INPUTS -> handleListAudioInputs(this)
+                                        }
                                     }
                                 }
                             }
@@ -128,10 +139,15 @@ class AvatarWebSocketServer(
         }
     }
 
-    private fun isReloadConfigMessage(text: String): Boolean {
-        if (!text.startsWith("{")) return false
-        val control = runCatching { json.decodeFromString<ControlMessage>(text) }.getOrNull() ?: return false
-        return control.type == ControlMessage.RELOAD_CONFIG
+    private fun parseControlType(text: String): String? {
+        if (!text.startsWith("{")) return null
+        return runCatching { json.decodeFromString<ControlMessage>(text) }.getOrNull()?.type
+    }
+
+    private suspend fun handleListAudioInputs(session: WebSocketSession) {
+        val devices = runCatching { onListAudioInputs() }.getOrDefault(emptyList())
+        val payload = json.encodeToString(AudioInputsResponse(devices = devices))
+        runCatching { session.send(payload) }
     }
 
     private suspend fun handleReloadConfig(session: WebSocketSession) {
@@ -169,5 +185,6 @@ class AvatarWebSocketServer(
     companion object {
         const val TYPE_CONFIG_RELOADED = "config_reloaded"
         const val TYPE_CONFIG_RELOAD_ERROR = "config_reload_error"
+        const val TYPE_AUDIO_INPUTS = "audio_inputs"
     }
 }

@@ -592,3 +592,8 @@ docker-compose*.yml       Stack completa (Postgres, Ollama, SearXNG, bot)
   entregar o áudio ao decodificador Opus.
 - Nunca faça commit do `.env` nem de modelos grandes; ambos já estão no
   `.gitignore`.
+
+## Créditos e Licenças
+
+- **TTS (`tiny-voca-ptbr`):** tiny-voca-ptbr, por SemFence (Gustavo Toledo), CC BY 4.0.
+- **Fonemizador (`dizione-ptbr`):** adaptado de [SemFence/dizione-ptbr](https://github.com/SemFence/dizione-ptbr) (Apache-2.0) com léxico derivado do MFA Brazilian Portuguese dictionary (CC BY 4.0).

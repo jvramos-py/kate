@@ -4,6 +4,7 @@ import dev.notnull.shared.ControlMessage
 import dev.notnull.shared.KateConfig
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLDivElement
@@ -18,7 +19,17 @@ import org.w3c.dom.HTMLStyleElement
 import org.w3c.dom.WebSocket
 import kotlin.math.roundToInt
 
-private val controlJson = Json { encodeDefaults = true }
+private val controlJson =
+    Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+@Serializable
+private data class AudioInputsPayload(
+    val type: String = "",
+    val devices: List<String> = emptyList(),
+)
 
 /**
  * Tela de configurações da Kate (`?view=settings`), em tema escuro,
@@ -108,6 +119,24 @@ fun renderSettingsView() {
             placeholder = KateConfig.DEFAULT_OLLAMA_MODEL
         }
     form.appendChild(formField("Modelo Ollama", "ollama-model", ollamaModelInput))
+
+    val audioInputSelect =
+        el<HTMLSelectElement>("select") {
+            id = "audio-input"
+        }
+    val refreshAudioButton =
+        el<HTMLButtonElement>("button") {
+            type = "button"
+            className = "btn btn-secondary btn-compact"
+            textContent = "Atualizar"
+        }
+    val audioInputRow =
+        el<HTMLDivElement>("div") {
+            className = "input-row"
+            appendChild(audioInputSelect)
+            appendChild(refreshAudioButton)
+        }
+    form.appendChild(formField("Entrada de Áudio (Microfone)", "audio-input", audioInputRow))
 
     val vrmPathInput =
         el<HTMLInputElement>("input") {
@@ -221,6 +250,64 @@ fun renderSettingsView() {
         }
     }
 
+    fun renderAudioInputOptions(
+        devices: List<String>,
+        selectedDevice: String?,
+    ) {
+        val selected = selectedDevice?.trim()?.takeIf { it.isNotEmpty() }
+        audioInputSelect.innerHTML = ""
+        audioInputSelect.appendChild(
+            el<HTMLOptionElement>("option") {
+                value = ""
+                textContent = "Padrão do sistema"
+            },
+        )
+        for (device in devices) {
+            audioInputSelect.appendChild(
+                el<HTMLOptionElement>("option") {
+                    value = device
+                    textContent = device
+                },
+            )
+        }
+        if (selected != null && selected !in devices) {
+            audioInputSelect.appendChild(
+                el<HTMLOptionElement>("option") {
+                    value = selected
+                    textContent = "$selected (indisponível)"
+                },
+            )
+        }
+        audioInputSelect.value = selected ?: ""
+    }
+
+    fun loadAudioInputs(
+        host: String,
+        port: Int,
+        selectedDevice: String?,
+        showFeedbackOnError: Boolean = false,
+    ) {
+        refreshAudioButton.disabled = true
+        fetchAudioInputs(
+            host = host,
+            port = port,
+            onSuccess = { devices ->
+                val activeChoice = audioInputSelect.value.trim().ifEmpty { selectedDevice }
+                renderAudioInputOptions(devices, activeChoice)
+                refreshAudioButton.disabled = false
+                if (showFeedbackOnError) {
+                    setFeedback("${devices.size} dispositivo(s) de entrada encontrado(s).")
+                }
+            },
+            onError = {
+                refreshAudioButton.disabled = false
+                if (showFeedbackOnError) {
+                    setFeedback("Não foi possível consultar os microfones (backend offline).", isError = true)
+                }
+            },
+        )
+    }
+
     fun populateForm(config: KateConfig) {
         currentConfig = config
         providerSelect.value =
@@ -232,11 +319,23 @@ fun renderSettingsView() {
         apiKeyInput.value = config.googleApiKey
         googleModelInput.value = config.googleModel
         ollamaModelInput.value = config.ollamaModel
+        renderAudioInputOptions(emptyList(), config.audioInputDevice)
+        loadAudioInputs(config.wsHost, config.wsPort, config.audioInputDevice)
         updateVrmDisplay(config.customVrmPath)
 
         val clampedStrength = config.expressionStrength.coerceIn(0.1, 1.0)
         strengthInput.value = clampedStrength.toString()
         strengthValueLabel.textContent = formatStrength(clampedStrength)
+    }
+
+    refreshAudioButton.onclick = {
+        val currentSelection = audioInputSelect.value.trim().ifEmpty { null }
+        loadAudioInputs(
+            host = currentConfig.wsHost,
+            port = currentConfig.wsPort,
+            selectedDevice = currentSelection,
+            showFeedbackOnError = true,
+        )
     }
 
     chooseVrmButton.onclick = {
@@ -283,6 +382,7 @@ fun renderSettingsView() {
                 expressionStrength =
                     (strengthInput.value.toDoubleOrNull() ?: KateConfig.DEFAULT_EXPRESSION_STRENGTH)
                         .coerceIn(0.1, 1.0),
+                audioInputDevice = audioInputSelect.value.trim().ifEmpty { null },
             )
 
         TauriBridge.saveConfig(updatedConfig).then({
@@ -304,6 +404,68 @@ fun renderSettingsView() {
         populateForm(KateConfig())
         setFeedback("Não foi possível ler config.json; exibindo valores padrão.", isError = true)
     })
+}
+
+private fun fetchAudioInputs(
+    host: String,
+    port: Int,
+    onSuccess: (List<String>) -> Unit,
+    onError: () -> Unit,
+) {
+    var settled = false
+    runCatching {
+        val socket = WebSocket("ws://$host:$port")
+        var timeoutId: Int? = null
+
+        fun clearTimer() {
+            timeoutId?.let { window.clearTimeout(it) }
+            timeoutId = null
+        }
+
+        fun failOnce() {
+            clearTimer()
+            if (!settled) {
+                settled = true
+                onError()
+            }
+        }
+
+        timeoutId =
+            window.setTimeout({
+                runCatching { socket.close() }
+                failOnce()
+            }, 2500)
+
+        socket.onopen = {
+            runCatching {
+                val payload = controlJson.encodeToString(ControlMessage.serializer(), ControlMessage.listAudioInputs())
+                socket.send(payload)
+            }.onFailure { failOnce() }
+        }
+
+        socket.onmessage = { event ->
+            val raw = event.data as? String
+            if (raw != null) {
+                val parsed = runCatching { controlJson.decodeFromString<AudioInputsPayload>(raw) }.getOrNull()
+                if (parsed != null && parsed.type == "audio_inputs") {
+                    clearTimer()
+                    if (!settled) {
+                        settled = true
+                        onSuccess(parsed.devices)
+                    }
+                    runCatching { socket.close() }
+                }
+            }
+        }
+
+        socket.onerror = { failOnce() }
+        socket.onclose = { failOnce() }
+    }.onFailure {
+        if (!settled) {
+            settled = true
+            onError()
+        }
+    }
 }
 
 private fun notifyBackendReload(
@@ -465,8 +627,10 @@ private fun injectSettingsStyles() {
                   display: flex;
                   gap: 8px;
                 }
-                .input-row input {
+                .input-row input,
+                .input-row select {
                   flex: 1;
+                  min-width: 0;
                 }
                 .vrm-group {
                   display: flex;

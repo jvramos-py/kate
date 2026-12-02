@@ -74,9 +74,10 @@ object LlmPrompts {
                         "e não coloque colchetes em nenhum outro lugar da resposta. " +
                         "Nunca inclua citações [n] na fala: a resposta falada deve ser limpa, sem números " +
                         "entre colchetes, mesmo que o contexto de conhecimento traga fontes. " +
-                        "Depois da tag, responda em no máximo 3 frases curtas e naturais, como numa conversa falada, " +
-                        "sem listas, sem markdown, sem URLs e sem símbolos. Pode abrir com uma interjeição curta " +
-                        "quando couber. Vá direto ao ponto e mantenha a persona.",
+                        "Depois da tag, responda em 2 a 3 frases curtas, completas e conectadas, como numa conversa " +
+                        "falada fluida (use 1 frase curta só quando a resposta for muito simples), sem cortar ideias " +
+                        "no meio, sem listas, sem markdown, sem URLs e sem símbolos. Pode abrir com uma interjeição " +
+                        "curta quando couber. Vá direto ao ponto e mantenha a persona.",
                 )
             } else {
                 appendLine(

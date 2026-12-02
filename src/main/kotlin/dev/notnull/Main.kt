@@ -66,11 +66,13 @@ fun main(args: Array<String>): Unit =
         KateLog.debug { "🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS" }
 
         if (Config.runMode == "desktop") {
+            var desktopRunner: DesktopRunner? = null
             val avatar =
                 AvatarWebSocketServer(
                     onReloadConfig = {
                         val snapshot = withContext(Dispatchers.IO) { Config.reload() }
                         val active = llm.reload(snapshot)
+                        desktopRunner?.onConfigReloaded(snapshot)
                         ReloadConfigResult(
                             provider = active.activeProvider,
                             fallbackEnabled = active.fallbackEnabled,
@@ -80,15 +82,17 @@ fun main(args: Array<String>): Unit =
                     },
                 )
             try {
-                DesktopRunner(
-                    llm = llm,
-                    ollamaClient = ollamaClient,
-                    vectorClient = vectorClient,
-                    ragClient = ragClient,
-                    whisperClient = whisperClient,
-                    speaker = speakerService,
-                    avatar = avatar,
-                ).start()
+                desktopRunner =
+                    DesktopRunner(
+                        llm = llm,
+                        ollamaClient = ollamaClient,
+                        vectorClient = vectorClient,
+                        ragClient = ragClient,
+                        whisperClient = whisperClient,
+                        speaker = speakerService,
+                        avatar = avatar,
+                    )
+                desktopRunner.start()
             } finally {
                 llm.close()
             }
@@ -291,6 +295,7 @@ private fun createVoiceReceiver(
                 speakerService.generateSpeech(
                     displayResponse,
                     "kate_voice_${System.currentTimeMillis()}.wav",
+                    emotion,
                 )
             if (speechFile != null) {
                 voiceAudioProvider.playFile(speechFile)

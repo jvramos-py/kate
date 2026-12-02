@@ -1,6 +1,6 @@
 [package]
 name = "kate"
-version = "0.1.0"
+version = "0.1.3"
 description = "Avatar 3D da Kate (substitui o frontend Godot)"
 authors = ["notnull"]
 edition = "2021"

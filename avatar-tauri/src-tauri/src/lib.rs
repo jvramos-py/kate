@@ -23,6 +23,7 @@ pub struct KateConfig {
     pub ws_port: u16,
     pub custom_vrm_path: Option<String>,
     pub expression_strength: f32,
+    pub audio_input_device: Option<String>,
 }
 
 impl Default for KateConfig {
@@ -36,6 +37,7 @@ impl Default for KateConfig {
             ws_port: 8765,
             custom_vrm_path: None,
             expression_strength: 0.65,
+            audio_input_device: None,
         }
     }
 }
@@ -167,7 +169,7 @@ fn open_settings_window(app: &AppHandle) {
         WebviewUrl::App("index.html?view=settings".into()),
     )
     .title("Kate — Configurações")
-    .inner_size(460.0, 580.0)
+    .inner_size(460.0, 650.0)
     .transparent(false)
     .decorations(true)
     .resizable(false)

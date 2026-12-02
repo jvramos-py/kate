@@ -110,7 +110,7 @@ class OllamaClient : LlmClient {
                                     num_ctx = if (mode == ResponseMode.VOICE) 4_096 else 8_192,
                                     temperature = if (hasKnowledge) 0.4 else 0.7,
                                     top_p = 0.9,
-                                    num_predict = if (mode == ResponseMode.VOICE) 120 else 700,
+                                    num_predict = if (mode == ResponseMode.VOICE) 220 else 700,
                                 ),
                         ),
                     )
