@@ -4,6 +4,17 @@ Todas as mudanças notáveis deste projeto serão documentadas neste arquivo.
 
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [0.1.3] - 2026-12-02
+
+### ✨ Adicionado
+- **Síntese de voz TinyVoca & Dizione PT-BR (`audio/`):** Suporte ao motor TTS `TinyVocaEngine` com fonemizador `DizionePtBr` e dicionário léxico embarcado (`lexicon.tsv`, `open_table.json`).
+- **Política de Conversação Desktop (`avatar/DesktopConversationPolicy.kt`):** Regras dedicadas para controle de turno e fluidez no modo desktop.
+
+### 🔄 Alterado
+- **Engine de Animação do Avatar (`avatar-js`):** Refatoração de `EmotionAnimator` e `SettingsView` para maior fluidez nas expressões e configurações.
+- **Pipeline de Áudio e Runners (`LocalMicrophone`, `Speaker`, `DesktopRunner`):** Melhorias no fluxo de captura, reprodução e sincronização com o avatar via WebSocket.
+- **Versionamento Unificado:** Todos os pacotes (`kate`, `:shared`, `:avatar-js`, `avatar-tauri` npm/Cargo/Tauri) alinhados na versão `0.1.3`.
+
 ## [1.0.0] - 2026-12-02
 
 Primeira release oficial da **Kate (Kate Kitty)** — assistente de IA com personalidade própria, suporte a voz em tempo real, base de conhecimento gamer via RAG e operação híbrida como bot do Discord ou assistente desktop com avatar 3D interativo.

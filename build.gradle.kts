@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "dev.notnull"
-version = "1.0.0"
+version = "0.1.3"
 
 val ktorVersion = "3.6.1"
 val discord4jVersion = "3.3.3"
