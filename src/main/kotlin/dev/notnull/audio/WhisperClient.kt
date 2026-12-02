@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import dev.notnull.config.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,7 +56,7 @@ class WhisperClient(
 
                 if (result.isNotBlank()) result else null
             } catch (e: Exception) {
-                println("❌ Erro no Whisper: ${e.message}")
+                KateLog.error { "❌ Erro no Whisper: ${e.message}" }
                 null
             }
         }

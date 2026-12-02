@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import dev.notnull.config.Config
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -30,6 +31,8 @@ class Speaker(
         val outputFile = File(directory, fileName)
         val cleanText = SpeechText.sanitize(text)
         if (cleanText.isEmpty()) return null
+        val stderr =
+            if (KateLog.verbose) ProcessBuilder.Redirect.INHERIT else ProcessBuilder.Redirect.DISCARD
 
         return try {
             val piper =
@@ -40,7 +43,7 @@ class Speaker(
                     "--length-scale",
                     lengthScale.toString(),
                     "--output_raw",
-                ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+                ).redirectError(stderr).start()
 
             val ffmpeg =
                 ProcessBuilder(
@@ -57,7 +60,7 @@ class Speaker(
                     "-af",
                     ffmpegFilter,
                     outputFile.absolutePath,
-                ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+                ).redirectError(stderr).start()
 
             val writer =
                 Thread {
@@ -83,7 +86,7 @@ class Speaker(
                 null
             }
         } catch (e: Exception) {
-            println("❌ Erro no TTS da Kate: ${e.message}")
+            KateLog.error { "❌ Erro no TTS da Kate: ${e.message}" }
             null
         }
     }

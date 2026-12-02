@@ -1,67 +1,56 @@
 package dev.notnull.audio
 
 object SpeechText {
-    private val emotionTag =
-        Regex(
-            "\\s*\\[(?:NEUTRAL|HAPPY|RELAXED|SAD|ANGRY|SURPRISED|WINK_R|WINK_L|SARCASTIC|THINKING|SHY)]\\s*",
+    private data class Rule(
+        val regex: Regex,
+        val replacement: String,
+    )
+
+    // Texto falado comum: letras, números e pontuação leve não precisam passar pelas regras.
+    private val plainSpeech = Regex("""^[\p{L}\p{N} .,!?;:'"()-]+$""")
+
+    private val rules =
+        listOf(
+            Rule(Regex("\\s*\\[(?:NEUTRAL|HAPPY|RELAXED|SAD|ANGRY|SURPRISED|WINK_R|WINK_L|SARCASTIC|THINKING|SHY)]\\s*"), " "),
+            Rule(Regex("\\s*\\[\\d+]\\s*"), " "),
+            Rule(Regex("(?s)(```|~~~)[^\\n]*\\n?(.*?)\\1"), "$2"),
+            Rule(Regex("```"), ""),
+            Rule(Regex("~~~"), ""),
+            Rule(Regex("`([^`]*)`"), "$1"),
+            Rule(Regex("`"), ""),
+            Rule(Regex("!\\[([^]]*)]\\([^)]*\\)"), "$1"),
+            Rule(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1"),
+            Rule(Regex("<[^>]+>"), ""),
+            Rule(Regex("(?m)^\\s{0,3}#{1,6}\\s*"), ""),
+            Rule(Regex("(?m)^\\s{0,3}>\\s?"), ""),
+            Rule(Regex("(?m)^\\s*[-*+]\\s+"), ""),
+            Rule(Regex("(?m)^\\s*[•·▪◦]\\s*"), ""),
+            Rule(Regex("(?m)^\\s*\\d+[.)]\\s+"), ""),
+            Rule(Regex("(?m)^\\s*([-*_=])\\s*(?:\\1\\s*){2,}$"), ""),
+            Rule(Regex("(?m)^\\s*\\|?\\s*:?-{3,}:?\\s*(?:\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$"), ""),
+            Rule(Regex("\\|"), ", "),
+            Rule(Regex("https?://\\S+"), "link"),
+            Rule(Regex("[*_~]"), ""),
+            Rule(Regex("[\\p{So}\\p{Sk}\\x{1F000}-\\x{1FAFF}]"), ""),
+            Rule(Regex("[\\u200B-\\u200D\\uFEFF\\uFE0E\\uFE0F\\u20E3]"), ""),
+            Rule(Regex("\\s*(?:--+|[—–])\\s*"), ", "),
+            Rule(Regex("\\s+-\\s+"), ", "),
+            Rule(Regex("…"), "..."),
+            Rule(Regex("\\s+"), " "),
+            Rule(Regex("\\s+([,.!?;:])"), "$1"),
+            Rule(Regex("([!?])[,;:]+"), "$1"),
+            Rule(Regex("([,;:])\\s*[,;:]+"), "$1"),
+            Rule(Regex("^[\\s,;:]+"), ""),
+            Rule(Regex("[\\s,;:]+$"), ""),
         )
-    private val fencedCode = Regex("(?s)(```|~~~)[^\\n]*\\n?(.*?)\\1")
-    private val inlineCode = Regex("`([^`]*)`")
-    private val image = Regex("!\\[([^]]*)]\\([^)]*\\)")
-    private val link = Regex("\\[([^]]+)]\\([^)]*\\)")
-    private val header = Regex("(?m)^\\s{0,3}#{1,6}\\s*")
-    private val blockquote = Regex("(?m)^\\s{0,3}>\\s?")
-    private val bullet = Regex("(?m)^\\s*[-*+]\\s+")
-    private val unicodeBullet = Regex("(?m)^\\s*[•·▪◦]\\s*")
-    private val numbered = Regex("(?m)^\\s*\\d+[.)]\\s+")
-    private val horizontalRule = Regex("(?m)^\\s*([-*_=])\\s*(?:\\1\\s*){2,}$")
-    private val tableSeparator = Regex("(?m)^\\s*\\|?\\s*:?-{3,}:?\\s*(?:\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$")
-    private val htmlTag = Regex("<[^>]+>")
-    private val url = Regex("https?://\\S+")
-    private val emphasis = Regex("[*_~]")
-    private val emoji = Regex("[\\p{So}\\p{Sk}\\x{1F000}-\\x{1FAFF}]")
-    private val invisible = Regex("[\\u200B-\\u200D\\uFEFF\\uFE0E\\uFE0F\\u20E3]")
-    private val dash = Regex("\\s*(?:--+|[—–])\\s*")
-    private val spacedHyphen = Regex("\\s+-\\s+")
-    private val punctuationAfterEnd = Regex("([!?])[,;:]+")
-    private val repeatedPunctuation = Regex("([,;:])\\s*[,;:]+")
-    private val whitespace = Regex("\\s+")
-    private val spaceBeforePunctuation = Regex("\\s+([,.!?;:])")
-    private val leadingJunk = Regex("^[\\s,;:]+")
-    private val trailingJunk = Regex("[\\s,;:]+$")
 
     fun sanitize(text: String): String {
-        var s = text
-        s = s.replace(emotionTag, " ")
-        s = s.replace(fencedCode, "$2")
-        s = s.replace("```", "")
-        s = s.replace("~~~", "")
-        s = s.replace(inlineCode, "$1")
-        s = s.replace("`", "")
-        s = s.replace(image, "$1")
-        s = s.replace(link, "$1")
-        s = s.replace(htmlTag, "")
-        s = s.replace(header, "")
-        s = s.replace(blockquote, "")
-        s = s.replace(bullet, "")
-        s = s.replace(unicodeBullet, "")
-        s = s.replace(numbered, "")
-        s = s.replace(horizontalRule, "")
-        s = s.replace(tableSeparator, "")
-        s = s.replace("|", ", ")
-        s = s.replace(url, "link")
-        s = s.replace(emphasis, "")
-        s = s.replace(emoji, "")
-        s = s.replace(invisible, "")
-        s = s.replace(dash, ", ")
-        s = s.replace(spacedHyphen, ", ")
-        s = s.replace("…", "...")
-        s = s.replace(whitespace, " ")
-        s = s.replace(spaceBeforePunctuation, "$1")
-        s = s.replace(punctuationAfterEnd, "$1")
-        s = s.replace(repeatedPunctuation, "$1")
-        s = s.replace(leadingJunk, "")
-        s = s.replace(trailingJunk, "")
-        return s.trim()
+        if (plainSpeech.matches(text)) return text
+
+        var result = text
+        for (rule in rules) {
+            result = result.replace(rule.regex, rule.replacement)
+        }
+        return result.trim()
     }
 }

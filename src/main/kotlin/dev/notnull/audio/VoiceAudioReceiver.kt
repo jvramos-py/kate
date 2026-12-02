@@ -2,6 +2,7 @@
 
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import discord4j.voice.AudioReceiver
 import io.github.jaredmdobson.concentus.OpusDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -65,10 +66,10 @@ class VoiceAudioReceiver(
             }
 
             if (pcmBytes.size >= MIN_SPEECH_BYTES) {
-                println("🎧 [VOZ] Fim de frase do ssrc=$ssrc (${pcmBytes.size} bytes), transcrevendo...")
+                KateLog.debug { "🎧 [VOZ] Fim de frase do ssrc=$ssrc (${pcmBytes.size} bytes), transcrevendo..." }
                 processAudioPhrase(ssrc, pcmBytes)
             } else {
-                println("🎧 [VOZ] Fala curta ignorada do ssrc=$ssrc (${pcmBytes.size} bytes)")
+                KateLog.debug { "🎧 [VOZ] Fala curta ignorada do ssrc=$ssrc (${pcmBytes.size} bytes)" }
             }
         }
     }
@@ -82,12 +83,12 @@ class VoiceAudioReceiver(
             try {
                 AudioPcm.writeWavFile(tempWav, pcmBytes, SAMPLE_RATE, 1)
                 val transcription = whisperClient.transcribe(tempWav)
-                println("📝 [WHISPER] ssrc=$ssrc transcreveu: ${transcription ?: "<vazio>"}")
+                KateLog.debug { "📝 [WHISPER] ssrc=$ssrc transcreveu: ${transcription ?: "<vazio>"}" }
                 if (!transcription.isNullOrBlank()) {
                     onSpeechRecognized(ssrc, transcription)
                 }
             } catch (e: Exception) {
-                println("❌ Erro ao processar frase de voz: ${e.message}")
+                KateLog.error { "❌ Erro ao processar frase de voz: ${e.message}" }
             } finally {
                 tempWav.delete()
             }
@@ -110,12 +111,12 @@ class VoiceAudioReceiver(
 
         val packetNumber = session.packetCount.incrementAndGet()
         if (packetNumber == 1L) {
-            println("🔊 [RX] Primeiro pacote recebido do ssrc=$ssrc (${audio.size} bytes)")
+            KateLog.debug { "🔊 [RX] Primeiro pacote recebido do ssrc=$ssrc (${audio.size} bytes)" }
         } else if (packetNumber % 100L == 0L) {
-            println(
+            KateLog.debug {
                 "🔊 [RX] ssrc=$ssrc pacotes=$packetNumber amostras=${session.totalDecodedSamples.get()} " +
-                    "maxRms=${session.maxRms.get()} erros=${session.decodeErrors.get()}",
-            )
+                    "maxRms=${session.maxRms.get()} erros=${session.decodeErrors.get()}"
+            }
         }
 
         synchronized(session) {
@@ -155,11 +156,11 @@ class VoiceAudioReceiver(
             } catch (e: Exception) {
                 val errors = session.decodeErrors.incrementAndGet()
                 if (errors <= MAX_LOGGED_DECODE_ERRORS) {
-                    println(
+                    KateLog.warn {
                         "⚠️ [RX] Erro ao decodificar Opus do ssrc=$ssrc: ${e.message} " +
                             "size=${audio.size} head=${toHex(audio, 0, 8)} " +
-                            "tail=${toHex(audio, audio.size - 24, audio.size)}",
-                    )
+                            "tail=${toHex(audio, audio.size - 24, audio.size)}"
+                    }
                 }
             }
         }
@@ -185,10 +186,10 @@ class VoiceAudioReceiver(
                     )
                 if (decoded > 0) {
                     if (index > 0 && session.loggedTrailerStrip.compareAndSet(false, true)) {
-                        println(
+                        KateLog.debug {
                             "🔧 [RX] Removido trailer DAVE/padding do pacote Opus " +
-                                "(${payload.size} -> ${candidate.size} bytes)",
-                        )
+                                "(${payload.size} -> ${candidate.size} bytes)"
+                        }
                     }
                     return decoded
                 }

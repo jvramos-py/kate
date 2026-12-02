@@ -36,3 +36,17 @@ local.properties
 hs_err_pid*
 replay_pid*
 .DS_Store
+
+# Node.js
+node_modules/
+
+# Kotlin/JS build output
+avatar-js/build/
+
+# Rust/Tauri build output
+avatar-tauri/src-tauri/target/
+
+# Tauri generated files
+avatar-tauri/src-tauri/capabilities/
+avatar-tauri/src-tauri/gen/
+/skills/

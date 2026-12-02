@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,7 +29,7 @@ class LocalAudioPlayer {
     ): Unit =
         withContext(Dispatchers.IO) {
             if (!file.exists()) {
-                println("❌ Arquivo de áudio não encontrado: ${file.absolutePath}")
+                KateLog.error { "❌ Arquivo de áudio não encontrado: ${file.absolutePath}" }
                 return@withContext
             }
 
@@ -70,10 +71,10 @@ class LocalAudioPlayer {
 
                 if (mouthSamples > 0) {
                     val avg = sumMouth / mouthSamples
-                    println(
+                    KateLog.debug {
                         "🎚️ [MOUTH] min=${"%.3f".format(minMouth)} " +
-                            "max=${"%.3f".format(maxMouth)} avg=${"%.3f".format(avg)}",
-                    )
+                            "max=${"%.3f".format(maxMouth)} avg=${"%.3f".format(avg)}"
+                    }
                 }
 
                 line.drain()
@@ -82,7 +83,7 @@ class LocalAudioPlayer {
                 rawStream.close()
                 onMouthOpen(0f)
             } catch (e: Exception) {
-                println("❌ Erro na reprodução local: ${e.message}")
+                KateLog.error { "❌ Erro na reprodução local: ${e.message}" }
                 onMouthOpen(0f)
             } finally {
                 playing = false
@@ -116,6 +117,6 @@ class LocalAudioPlayer {
         const val SAMPLE_RATE = 48_000
         const val BUFFER_BYTES = 4_800 // 50 ms de áudio mono 16-bit
         const val SMOOTHING = 0.35f
-        const val MOUTH_GAIN = 1.4f
+        const val MOUTH_GAIN = 1.1f
     }
 }

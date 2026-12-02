@@ -1,5 +1,6 @@
 package dev.notnull.rag
 
+import dev.notnull.KateLog
 import dev.notnull.llm.OllamaClient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,7 +44,7 @@ object HistoryStore {
             messages.add("$name: $content")
             while (messages.size > MAX_HISTORY_MESSAGES) {
                 val oldest = messages.removeAt(0)
-                println("[DEBUG] Sumarizando mensagem antiga: ${oldest.take(30)}...")
+                KateLog.debug { "[DEBUG] Sumarizando mensagem antiga: ${oldest.take(30)}..." }
                 summary = ollamaClient.updateSummary(summary.ifBlank { null }, oldest)
             }
         }
@@ -72,7 +73,7 @@ object HistoryStore {
             document = document,
             metadata = newMetadata,
         )
-        println("[DEBUG] Estado do chat atualizado no documento único.")
+        KateLog.debug { "[DEBUG] Estado do chat atualizado no documento único." }
     }
 
     private const val MAX_HISTORY_MESSAGES = 19

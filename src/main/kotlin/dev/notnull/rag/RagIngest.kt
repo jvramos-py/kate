@@ -1,5 +1,6 @@
 package dev.notnull.rag
 
+import dev.notnull.KateLog
 import dev.notnull.llm.OllamaClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -180,6 +181,7 @@ private val wikis =
 
 fun main(args: Array<String>): Unit =
     runBlocking {
+        KateLog.configure(args)
         val requested = args.filterNot { it.startsWith("--") }.ifEmpty { listOf("helldivers2") }
         val force = args.contains("--force")
         val resume = args.contains("--resume")
@@ -197,7 +199,7 @@ fun main(args: Array<String>): Unit =
                 ?.takeIf { it >= 0 }
                 ?: if (resume) 30L else null
         if (minutes != null && !resume) {
-            println("Aviso: --minutes ignorado sem --resume (sem checkpoint não há como retomar).")
+            KateLog.warn { "Aviso: --minutes ignorado sem --resume (sem checkpoint não há como retomar)." }
         }
         val budgetMs = minutes?.takeIf { it > 0 }?.times(60_000L)
         val startedAt = System.currentTimeMillis()
@@ -205,7 +207,7 @@ fun main(args: Array<String>): Unit =
 
         val selected = if (all) wikis else wikis.filter { it.key in requested }
         if (selected.isEmpty()) {
-            println("Nenhum jogo válido. Use: ${wikis.joinToString { it.key }} ou --all")
+            KateLog.warn { "Nenhum jogo válido. Use: ${wikis.joinToString { it.key }} ou --all" }
             return@runBlocking
         }
 
@@ -215,21 +217,21 @@ fun main(args: Array<String>): Unit =
 
         val limitLabel = limit?.toString() ?: "ilimitado"
         val timeLabel = budgetMs?.let { "${it / 60_000}min" } ?: "ilimitado"
-        println(
+        KateLog.info {
             "Ingestão RAG: ${selected.joinToString { it.key }} | limite=$limitLabel | " +
-                "tempo=$timeLabel | resume=$resume | force=$force",
-        )
-        println("Chunks existentes: ${vector.knowledgeCount()}")
+                "tempo=$timeLabel | resume=$resume | force=$force"
+        }
+        KateLog.info { "Chunks existentes: ${vector.knowledgeCount()}" }
 
         for (config in selected) {
             if (config.key == "helldivers2") {
                 val removed = vector.deleteHelldivers1Content()
                 if (removed > 0) {
-                    println("Limpeza: removidos $removed chunks legados de Helldivers 1")
+                    KateLog.info { "Limpeza: removidos $removed chunks legados de Helldivers 1" }
                 }
             }
 
-            println("\n=== ${GameDetector.label(config.key)} (${config.wiki}.fandom.com) ===")
+            KateLog.info { "\n=== ${GameDetector.label(config.key)} (${config.wiki}.fandom.com) ===" }
             val refs = collectPages(fandom, config)
             val allPages =
                 refs.values
@@ -246,15 +248,15 @@ fun main(args: Array<String>): Unit =
                 if (state != null && state.signature == signature && state.total == allPages.size) {
                     startIndex = state.lastIndex.coerceIn(0, allPages.size)
                     if (startIndex > 0) {
-                        println("Retomando ${config.key} no índice $startIndex/${allPages.size}")
+                        KateLog.info { "Retomando ${config.key} no índice $startIndex/${allPages.size}" }
                     }
                 } else if (state != null) {
-                    println("Checkpoint de ${config.key} descartado: a lista de páginas mudou")
+                    KateLog.warn { "Checkpoint de ${config.key} descartado: a lista de páginas mudou" }
                     vector.clearIngestState(config.key)
                 }
             }
 
-            println("Páginas encontradas: ${refs.size} | processando: ${allPages.size} | de $startIndex")
+            KateLog.info { "Páginas encontradas: ${refs.size} | processando: ${allPages.size} | de $startIndex" }
             var ingested = 0
             var skipped = 0
             var failed = 0
@@ -265,7 +267,7 @@ fun main(args: Array<String>): Unit =
                 if (budgetMs != null && System.currentTimeMillis() - startedAt >= budgetMs) {
                     vector.saveIngestState(config.key, signature, index, allPages.size)
                     val pct = if (allPages.size == 0) 100 else (100.0 * index / allPages.size).toInt()
-                    println("Checkpoint: ${config.key} $index/${allPages.size} ($pct%) — índice salvo")
+                    KateLog.info { "Checkpoint: ${config.key} $index/${allPages.size} ($pct%) — índice salvo" }
                     stoppedByBudget = true
                     break
                 }
@@ -277,21 +279,21 @@ fun main(args: Array<String>): Unit =
                     try {
                         val html = fandom.pageHtml(config.wiki, ref.title)
                         if (html == null) {
-                            println("[$position] sem HTML: ${ref.title}")
+                            KateLog.debug { "[$position] sem HTML: ${ref.title}" }
                             failed++
                             break@processPage
                         }
 
                         val content = HtmlText.toText(html)
                         if (content.length < 200) {
-                            println("[$position] conteúdo curto: ${ref.title}")
+                            KateLog.debug { "[$position] conteúdo curto: ${ref.title}" }
                             skipped++
                             break@processPage
                         }
 
                         val sourceHash = Hashing.sha256(content)
                         if (!force && vector.pageHash(config.key, ref.pageId) == sourceHash) {
-                            println("[$position] sem mudanças: ${ref.title}")
+                            KateLog.debug { "[$position] sem mudanças: ${ref.title}" }
                             skipped++
                             break@processPage
                         }
@@ -307,24 +309,24 @@ fun main(args: Array<String>): Unit =
                             )
                         val chunks = Chunker.chunkPage(page)
                         if (chunks.isEmpty()) {
-                            println("[$position] sem chunks: ${ref.title}")
+                            KateLog.debug { "[$position] sem chunks: ${ref.title}" }
                             skipped++
                             break@processPage
                         }
 
                         val embeddings = embedChunks(ollama, chunks)
                         if (embeddings == null) {
-                            println("[$position] embeddings falharam: ${ref.title}")
+                            KateLog.debug { "[$position] embeddings falharam: ${ref.title}" }
                             failed++
                             break@processPage
                         }
 
                         vector.upsertPageAndChunks(page, chunks, embeddings)
                         ingested++
-                        println("[$position] ok: ${ref.title} (${chunks.size} chunks)")
+                        KateLog.debug { "[$position] ok: ${ref.title} (${chunks.size} chunks)" }
                     } catch (e: Exception) {
                         failed++
-                        println("[$position] erro em ${ref.title}: ${e.message}")
+                        KateLog.debug { "[$position] erro em ${ref.title}: ${e.message}" }
                     }
                 } while (false)
 
@@ -336,18 +338,18 @@ fun main(args: Array<String>): Unit =
             }
 
             val pct = if (allPages.size == 0) 100 else (100.0 * processed / allPages.size).toInt()
-            println(
+            KateLog.info {
                 "Resumo ${config.key}: ingeridas=$ingested ignoradas=$skipped falhas=$failed | " +
-                    "índice=$processed/${allPages.size} ($pct%)",
-            )
+                    "índice=$processed/${allPages.size} ($pct%)"
+            }
             if (!stoppedByBudget && processed >= allPages.size) {
                 vector.clearIngestState(config.key)
-                println("Concluído: ${config.key}")
+                KateLog.info { "Concluído: ${config.key}" }
             }
             if (stoppedByBudget) break
         }
 
-        println("\nTotal de chunks: ${vector.knowledgeCount()}")
+        KateLog.info { "\nTotal de chunks: ${vector.knowledgeCount()}" }
     }
 
 private suspend fun collectPages(
@@ -377,14 +379,14 @@ private suspend fun collectPages(
     for (category in config.categories) {
         try {
             fetchCategory(category, depth = 1)
-            println("Categoria ok: $category (${pages.size} páginas)")
+            KateLog.debug { "Categoria ok: $category (${pages.size} páginas)" }
         } catch (e: Exception) {
-            println("Categoria falhou: $category — ${e.message}")
+            KateLog.debug { "Categoria falhou: $category — ${e.message}" }
         }
     }
 
     if (pages.isEmpty()) {
-        println("Nenhuma categoria retornou páginas; usando allpages")
+        KateLog.debug { "Nenhuma categoria retornou páginas; usando allpages" }
         var continuation: String? = null
         do {
             val (members, next) = fandom.allPages(config.wiki, continuation)

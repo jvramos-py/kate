@@ -1,32 +1,34 @@
 package dev.notnull.avatar
 
+import dev.notnull.KateLog
 import dev.notnull.config.Config
-import io.ktor.server.application.install
-import io.ktor.server.cio.CIO
-import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.routing.routing
-import io.ktor.server.websocket.WebSockets
-import io.ktor.server.websocket.webSocket
-import io.ktor.websocket.Frame
-import io.ktor.websocket.WebSocketSession
-import io.ktor.websocket.readText
-import io.ktor.websocket.send
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import dev.notnull.shared.AvatarState
+import dev.notnull.shared.EmotionTags
+import io.ktor.server.application.*
+import io.ktor.server.cio.*
+import io.ktor.server.engine.*
+import io.ktor.server.routing.*
+import io.ktor.server.websocket.*
+import io.ktor.websocket.*
+import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Servidor WebSocket consumido pelo avatar 3D (Godot).
+ * Servidor WebSocket consumido pelo avatar 3D (Tauri / Godot).
  * Cada mensagem enviada é um JSON: {"emotion":"happy","mouth_open":0.75}.
  */
 class AvatarWebSocketServer(
     private val host: String = Config.desktopWebSocketHost,
     private val port: Int = Config.desktopWebSocketPort,
 ) {
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
     private val sessions = ConcurrentHashMap.newKeySet<WebSocketSession>()
     private var server: EmbeddedServer<*, *>? = null
-    private var lastEmotion: String = "neutral"
+    private var lastEmotion: String = EmotionTags.DEFAULT
 
     fun start() {
         server =
@@ -35,7 +37,7 @@ class AvatarWebSocketServer(
                 routing {
                     webSocket("/") {
                         sessions.add(this)
-                        println("🟢 [WS] Avatar conectado: $host:$port (${sessions.size} conexão(ões))")
+                        KateLog.debug { "🟢 [WS] Avatar conectado: $host:$port (${sessions.size} conexão(ões))" }
                         try {
                             for (frame in incoming) {
                                 if (frame is Frame.Text && frame.readText().equals("ping", ignoreCase = true)) {
@@ -44,12 +46,19 @@ class AvatarWebSocketServer(
                             }
                         } finally {
                             sessions.remove(this)
-                            println("[WS] Avatar desconectado (${sessions.size} conexão(ões))")
+                            KateLog.debug { "[WS] Avatar desconectado (${sessions.size} conexão(ões))" }
                         }
                     }
                 }
             }.start(wait = false)
-        println("🚀 [WS] Servidor WebSocket ouvindo em ws://$host:$port")
+        KateLog.debug { "🚀 [WS] Servidor WebSocket ouvindo em ws://$host:$port" }
+    }
+
+    fun stop() {
+        server?.stop(gracePeriodMillis = 500, timeoutMillis = 1000)
+        sessions.clear()
+        server = null
+        KateLog.debug { "🛑 [WS] Servidor WebSocket encerrado" }
     }
 
     suspend fun send(
@@ -64,14 +73,10 @@ class AvatarWebSocketServer(
         emotion: String,
         mouthOpen: Float,
     ) {
-        val payload =
-            buildJsonObject {
-                put("emotion", emotion)
-                put("mouth_open", mouthOpen.coerceIn(0f, 1f).toDouble())
-            }.toString()
+        val state = AvatarState(emotion = emotion, mouthOpen = mouthOpen.coerceIn(0f, 1f))
+        val payload = json.encodeToString(state)
         sessions.forEach { session ->
             runCatching { session.send(payload) }.onFailure { sessions.remove(session) }
         }
     }
-
 }

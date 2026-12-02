@@ -34,7 +34,7 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
    cp .env.example .env
    ```
 
-2. Preencha o `BOT_TOKEN` e ajuste os caminhos/serviços se necessário. O Gradle não carrega o `.env` automaticamente; exporte as variáveis antes de rodar:
+2. Preencha o `BOT_TOKEN` e ajuste os caminhos/serviços se necessário. As tarefas `run` e `ingestRag` carregam o `.env` automaticamente. Variáveis já exportadas no shell têm precedência sobre o arquivo (útil para `KATE_RUN_MODE=desktop ./gradlew run`). Se preferir exportar manualmente:
 
    ```bash
    set -a
@@ -131,6 +131,16 @@ esses casos são aproximados por uma rotação suave da cabeça no Godot.
 Os nomes reais no modelo são prefixados (`Fcl_ALL_Joy`, `Fcl_MTH_A`,
 `Fcl_EYE_Close_L`), e o frontend normaliza e resolve esses aliases.
 
+### Postura do avatar
+
+O VRM é importado em T-pose. O `main.gd` aplica uma pose idle no `Skeleton3D`
+(braços soltos ao lado, cotovelos levemente flexionados e mãos relaxadas) e uma
+respiração sutil na coluna. Os ângulos estão no Inspector, em **Postura**:
+`Arm Euler Axis`, `Arm Down`, `Elbow Bend`, `Hand Relax`, `Expression Strength`
+(padrão `0.65`), `Breathing Deg` e `Breathing Speed`. Neste VRM o eixo correto é `X` e **os dois lados usam sinal
+negativo** (o eixo local dos dois braços aponta no mesmo sentido). Se trocar de
+modelo, ajuste `Arm Euler Axis` e os sinais em `_apply_idle_pose()`.
+
 ### Teto de latência
 
 O modo desktop tenta **começar a falar em até 10 s** após o fim da fala do
@@ -160,6 +170,97 @@ Fluxo do modo desktop:
 > dentro do container `kate` do Docker Compose, que não tem esses dispositivos.
 > Envie `ping` pela conexão WebSocket para receber o estado atual
 > (`mouth_open = 0.0`).
+
+### Frontend Tauri (substitui o Godot)
+
+O avatar 3D pode rodar num shell Tauri em vez do Godot. O backend JVM continua
+exatamente o mesmo — a única interface é o WebSocket em `ws://localhost:8765`.
+O frontend é Kotlin/JS (módulo `avatar-js`) com `three` + `@pixiv/three-vrm`, e
+o contrato/emoções ficam no módulo compartilhado `shared` (`commonMain`).
+
+Pré-requisitos: JDK 21, Rust/Cargo e Node (para o CLI do Tauri). No Arch/CachyOS:
+
+```bash
+sudo pacman -Syu
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
+  appmenu-gtk-module libappindicator-gtk3 librsvg xdotool
+curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf | sh
+source "$HOME/.cargo/env"   # ou abra um novo terminal
+```
+
+Verifique com `cargo --version` e `pkg-config --modversion webkit2gtk-4.1`.
+
+```bash
+# terminal 1 — backend (mesmo de sempre)
+KATE_RUN_MODE=desktop ./gradlew run
+
+# terminal 2 — app Tauri
+cd avatar-tauri
+npm install
+npm run dev
+```
+
+O `beforeDevCommand` do Tauri já sobe o dev server do Kotlin/JS em
+`http://localhost:8081` (a porta 8080 é usada pelo SearXNG); o
+`beforeBuildCommand` gera o bundle em `avatar-js/build/dist/js/productionExecutable`.
+O VRM (`Kate.vrm`, 17 MB) fica em `avatar-tauri/src-tauri/resources/` e é carregado
+pelo protocolo de assets do Tauri — ele não entra no JAR do bot nem no bundle web.
+
+Janela: transparente, sem borda, sempre no topo e ancorada no canto inferior
+direito, como no `main.gd`. Arraste pela janela para movê-la.
+
+> A compilação do shell Tauri requer toolchain Rust. O Docker Compose do bot não
+> usa esse módulo. Se o WebKitGTK não habilitar WebGL/transparência no Linux,
+> use fundo opaco (`transparent: false` no `tauri.conf.json`) — a animação
+> continua igual.
+
+## Provedores de LLM
+
+Por padrão a Kate usa a API do Google AI Studio (Gemini). Se a chamada falhar
+(HTTP, quota, timeout de rede), ela cai automaticamente para o Ollama local.
+Embeddings do RAG e resumo de histórico continuam no Ollama.
+
+```bash
+export GOOGLE_API_KEY=sua-chave-do-ai-studio
+export GOOGLE_MODEL=gemini-3.5-flash-lite
+./gradlew run
+
+# para usar somente o Ollama, sem fallback
+KATE_LLM_PROVIDER=ollama ./gradlew run
+```
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `KATE_LLM_PROVIDER` | `google` | `google` (com fallback) ou `ollama` |
+| `GOOGLE_API_KEY` | — | também aceita `GEMINI_API_KEY` ou `GOOGLE_AI_STUDIO_API_KEY` |
+| `GOOGLE_MODEL` | `gemini-3.5-flash-lite` | modelo do `generateContent` |
+| `KATE_VERBOSE` | `false` | `true` para logs detalhados |
+
+O prompt do sistema (persona, regras de RAG e tags de emoção) é compartilhado
+pelos dois provedores, então a resposta é equivalente.
+
+### Logs
+
+Por padrão a Kate imprime a inicialização, erros/avisos e, a cada interação no
+modo desktop, as três etapas principais:
+
+```text
+🎤 [DESKTOP] Ouvi: ...
+🗣️ [DESKTOP] [happy] ...
+🔊 [DESKTOP] Resposta final: ... (1234ms)
+```
+
+Para ver o pipeline completo (RAG, LLM, TTS, latências, logs do Ktor/Exposed e
+stderr do Piper/FFmpeg), use:
+
+```bash
+./gradlew run --args="verbose"
+# ou
+KATE_VERBOSE=true ./gradlew run
+```
+
+Isso também habilita os logs informativos do Ktor/Exposed e o stderr do
+Piper/FFmpeg.
 
 ## Docker
 

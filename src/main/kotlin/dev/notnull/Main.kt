@@ -1,20 +1,14 @@
 package dev.notnull
 
-import dev.notnull.audio.Speaker
-import dev.notnull.audio.VoiceAudioProvider
-import dev.notnull.audio.VoiceAudioReceiver
-import dev.notnull.audio.WakeWordMatcher
-import dev.notnull.audio.WhisperClient
+import dev.notnull.audio.*
 import dev.notnull.avatar.AvatarWebSocketServer
 import dev.notnull.avatar.DesktopRunner
-import dev.notnull.avatar.EmotionTags
 import dev.notnull.config.Config
-import dev.notnull.llm.OllamaClient
-import dev.notnull.llm.ResponseFormatter
-import dev.notnull.llm.ResponseMode
+import dev.notnull.llm.*
 import dev.notnull.rag.HistoryStore
 import dev.notnull.rag.RagClient
 import dev.notnull.rag.VectorClient
+import dev.notnull.shared.EmotionTags
 import discord4j.common.util.Snowflake
 import discord4j.core.DiscordClient
 import discord4j.core.event.domain.interaction.ApplicationCommandInteractionEvent
@@ -36,9 +30,22 @@ import java.util.concurrent.ConcurrentHashMap
 // AudioReceiver é deprecated no Discord4J porque o Discord não oferece suporte oficial
 // à recepção de áudio por bots. Não existe substituto na biblioteca.
 @Suppress("DEPRECATION")
-fun main(): Unit =
+fun main(args: Array<String>): Unit =
     runBlocking {
+        KateLog.configure(args)
         val ollamaClient = OllamaClient()
+        val primary: LlmClient =
+            when (Config.llmProvider) {
+                "google", "gemini" -> GoogleAiClient()
+                else -> ollamaClient
+            }
+        val llm: LlmClient =
+            if (primary === ollamaClient) {
+                primary
+            } else {
+                FallbackLlmClient(primary, ollamaClient)
+            }
+        KateLog.info { "Kate iniciada | modo=${Config.runMode} | llm=${Config.llmProvider}" }
         val vectorClient = VectorClient()
         val ragClient = RagClient(ollamaClient, vectorClient)
         val whisperClient =
@@ -51,11 +58,12 @@ fun main(): Unit =
                 voiceModelPath = Config.piperVoicePath,
                 outputDir = Config.soundsDir,
             )
-        println("🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS")
+        KateLog.debug { "🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS" }
 
         if (Config.runMode == "desktop") {
             val avatar = AvatarWebSocketServer()
             DesktopRunner(
+                llm = llm,
                 ollamaClient = ollamaClient,
                 vectorClient = vectorClient,
                 ragClient = ragClient,
@@ -104,7 +112,7 @@ fun main(): Unit =
 
         discordClient.applicationService
             .bulkOverwriteGlobalApplicationCommand(applicationId, listOf(joinCommand, leaveCommand))
-            .doOnNext { println("✅ [Discord] Comandos registrados") }
+            .doOnNext { KateLog.debug { "✅ [Discord] Comandos registrados" } }
             .then()
             .awaitSingleOrNull()
 
@@ -113,7 +121,7 @@ fun main(): Unit =
             .flatMap { event ->
                 mono {
                     val collectionId = event.message.channelId.asString()
-                    handleMessage(event, ollamaClient, vectorClient, ragClient, collectionId)
+                    handleMessage(event, llm, ollamaClient, vectorClient, ragClient, collectionId)
                 }
             }.doOnError { it.printStackTrace() }
             .subscribe()
@@ -162,6 +170,7 @@ fun main(): Unit =
                                 createVoiceReceiver(
                                     guildId = guildId,
                                     collectionId = collectionId,
+                                    llm = llm,
                                     ollamaClient = ollamaClient,
                                     vectorClient = vectorClient,
                                     ragClient = ragClient,
@@ -203,12 +212,12 @@ fun main(): Unit =
 private fun configureDave() {
     try {
         DaveNativeBindings.inst().daveSetLogSink { severity, file, line, message ->
-            println("[DAVE][$severity] $file:$line $message")
+            KateLog.debug { "[DAVE][$severity] $file:$line $message" }
         }
         val protocolVersion = DaveNativeBindings.inst().daveMaxSupportedProtocolVersion()
-        println("✅ [DAVE] Log nativo habilitado, protocolo=$protocolVersion")
+        KateLog.debug { "✅ [DAVE] Log nativo habilitado, protocolo=$protocolVersion" }
     } catch (t: Throwable) {
-        println("❌ [DAVE] Falha ao inicializar libdave: ${t.message}")
+        KateLog.error { "❌ [DAVE] Falha ao inicializar libdave: ${t.message}" }
         t.printStackTrace()
     }
 }
@@ -216,6 +225,7 @@ private fun configureDave() {
 private fun createVoiceReceiver(
     guildId: Long,
     collectionId: String,
+    llm: LlmClient,
     ollamaClient: OllamaClient,
     vectorClient: VectorClient,
     ragClient: RagClient,
@@ -228,20 +238,20 @@ private fun createVoiceReceiver(
         whisperClient = whisperClient,
         isBotSpeakingProvider = voiceAudioProvider::isPlaying,
     ) { _, userSpeech ->
-        println("🎤 [VOZ] Detectado no canal de voz: $userSpeech")
+        KateLog.debug { "🎤 [VOZ] Detectado no canal de voz: $userSpeech" }
 
         if (!WakeWordMatcher.isCalled(userSpeech)) {
-            println("[DEBUG] Fala não chamou pela Kate. Ignorando.")
+            KateLog.debug { "[DEBUG] Fala não chamou pela Kate. Ignorando." }
             return@VoiceAudioReceiver
         }
 
         try {
             val context = vectorClient.getChatDocument(collectionId)?.first
 
-            println("🧠 [VOZ] Gerando resposta da Kate para: $userSpeech")
+            KateLog.debug { "🧠 [VOZ] Gerando resposta da Kate para: $userSpeech" }
             val ragContext = ragClient.retrieve(userSpeech, ResponseMode.VOICE)
             val response =
-                ollamaClient.generateResponse(
+                llm.generateResponse(
                     prompt = userSpeech,
                     context = context,
                     knowledgeContext = ragContext?.prompt,
@@ -249,7 +259,7 @@ private fun createVoiceReceiver(
                 )
             val (emotion, cleanResponse) = EmotionTags.parse(response)
             val displayResponse = ResponseFormatter.format(cleanResponse, ragContext, ResponseMode.VOICE)
-            println("🗣️ [VOZ] Resposta da Kate [$emotion]: $cleanResponse")
+            KateLog.debug { "🗣️ [VOZ] Resposta da Kate [$emotion]: $cleanResponse" }
 
             HistoryStore.append(collectionId, "Usuário", userSpeech, ollamaClient, vectorClient)
             HistoryStore.append(collectionId, "Kate", cleanResponse, ollamaClient, vectorClient)
@@ -264,16 +274,17 @@ private fun createVoiceReceiver(
             if (speechFile != null) {
                 voiceAudioProvider.playFile(speechFile)
             } else {
-                println("❌ Falha ao sintetizar voz da Kate")
+                KateLog.error { "❌ Falha ao sintetizar voz da Kate" }
             }
         } catch (e: Exception) {
-            println("❌ Erro ao responder por voz: ${e.message}")
+            KateLog.error { "❌ Erro ao responder por voz: ${e.message}" }
             e.printStackTrace()
         }
     }
 
 suspend fun handleMessage(
     event: MessageCreateEvent,
+    llm: LlmClient,
     ollamaClient: OllamaClient,
     vectorClient: VectorClient,
     ragClient: RagClient,
@@ -290,7 +301,7 @@ suspend fun handleMessage(
         if (isKateCalled) {
             vectorClient.getChatDocument(collectionId)?.first.also { chatContext ->
                 if (chatContext != null) {
-                    println("[DEBUG] Contexto único recuperado: ${chatContext.take(100)}...")
+                    KateLog.debug { "[DEBUG] Contexto único recuperado: ${chatContext.take(100)}..." }
                 }
             }
         } else {
@@ -302,7 +313,7 @@ suspend fun handleMessage(
     if (isKateCalled) {
         val ragContext = ragClient.retrieve(content, ResponseMode.TEXT)
         response =
-            ollamaClient.generateResponse(
+            llm.generateResponse(
                 prompt = content,
                 context = context,
                 knowledgeContext = ragContext?.prompt,
@@ -315,7 +326,7 @@ suspend fun handleMessage(
 
     if (displayResponse != null) {
         channel.createMessage(displayResponse).awaitSingle()
-        println("[DEBUG] Respondendo $content com $response")
+        KateLog.debug { "[DEBUG] Respondendo $content com $response" }
     }
 
     HistoryStore.append(collectionId, author.username, content, ollamaClient, vectorClient)

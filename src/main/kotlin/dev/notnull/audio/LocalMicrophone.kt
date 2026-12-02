@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,22 +50,31 @@ class LocalMicrophone(
             try {
                 AudioSystem.getLine(DataLine.Info(TargetDataLine::class.java, format)) as TargetDataLine
             } catch (e: Exception) {
-                println("❌ [MIC] Nenhum microfone disponível: ${e.message}")
+                KateLog.error { "❌ [MIC] Nenhum microfone disponível: ${e.message}" }
                 return false
             }
         try {
             line.open(format, BUFFER_BYTES)
             line.start()
         } catch (e: Exception) {
-            println("❌ [MIC] Falha ao abrir o microfone: ${e.message}")
+            KateLog.error { "❌ [MIC] Falha ao abrir o microfone: ${e.message}" }
             return false
         }
         this.line = line
         running = true
         scope.launch { captureLoop(line) }
         scope.launch { silenceLoop() }
-        println("🎤 [MIC] Microfone local ativo (${SAMPLE_RATE} Hz, mono)")
+        KateLog.debug { "🎤 [MIC] Microfone local ativo (${SAMPLE_RATE} Hz, mono)" }
         return true
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        runCatching { line?.stop() }
+        runCatching { line?.close() }
+        line = null
+        KateLog.debug { "🎤 [MIC] Microfone local desativado" }
     }
 
     private suspend fun captureLoop(line: TargetDataLine) {
@@ -90,7 +100,7 @@ class LocalMicrophone(
     }
 
     private suspend fun silenceLoop() {
-        while (currentCoroutineContext().isActive) {
+        while (running && currentCoroutineContext().isActive) {
             delay(SILENCE_CHECK_INTERVAL_MS.milliseconds)
             if (!hasSpeech) continue
 
@@ -109,7 +119,7 @@ class LocalMicrophone(
             if (bytes.size >= MIN_SPEECH_BYTES) {
                 processPhrase(bytes)
             } else {
-                println("🎤 [MIC] Fala curta ignorada (${bytes.size} bytes)")
+                KateLog.debug { "🎤 [MIC] Fala curta ignorada (${bytes.size} bytes)" }
             }
         }
     }
@@ -120,10 +130,10 @@ class LocalMicrophone(
             try {
                 AudioPcm.writeWavFile(wav, bytes, SAMPLE_RATE, 1)
                 val text = whisperClient.transcribe(wav)
-                println("📝 [WHISPER] ${text ?: "<vazio>"}")
+                KateLog.debug { "📝 [WHISPER] ${text ?: "<vazio>"}" }
                 if (!text.isNullOrBlank()) onSpeechRecognized(text)
             } catch (e: Exception) {
-                println("❌ Erro ao transcrever microfone: ${e.message}")
+                KateLog.error { "❌ Erro ao transcrever microfone: ${e.message}" }
             } finally {
                 wav.delete()
             }

@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import dev.notnull.KateLog
 import discord4j.voice.AudioProvider
 import io.github.jaredmdobson.concentus.OpusApplication
 import io.github.jaredmdobson.concentus.OpusEncoder
@@ -30,7 +31,7 @@ class VoiceAudioProvider : AudioProvider(ByteBuffer.allocate(DEFAULT_BUFFER_SIZE
 
     fun playFile(audioFile: File) {
         if (!audioFile.exists()) {
-            println("❌ Arquivo de áudio não encontrado: ${audioFile.absolutePath}")
+            KateLog.error { "❌ Arquivo de áudio não encontrado: ${audioFile.absolutePath}" }
             return
         }
 
@@ -86,7 +87,7 @@ class VoiceAudioProvider : AudioProvider(ByteBuffer.allocate(DEFAULT_BUFFER_SIZE
 
                 process.waitFor()
             } catch (e: Exception) {
-                println("❌ Erro ao reproduzir áudio: ${e.message}")
+                KateLog.error { "❌ Erro ao reproduzir áudio: ${e.message}" }
             } finally {
                 while (frameQueue.isNotEmpty()) {
                     delay(50.milliseconds)

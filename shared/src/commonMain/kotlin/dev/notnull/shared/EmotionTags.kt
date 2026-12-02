@@ -1,8 +1,10 @@
-package dev.notnull.avatar
+package dev.notnull.shared
 
 /**
  * Tags de emoção que o modelo pode colocar no início da resposta em voz.
  * A tag é removida antes do TTS e enviada separadamente para o avatar.
+ *
+ * Fonte única para o backend JVM e o frontend Kotlin/JS.
  */
 object EmotionTags {
     const val DEFAULT = "neutral"

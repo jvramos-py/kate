@@ -1,5 +1,6 @@
 package dev.notnull.rag
 
+import dev.notnull.KateLog
 import dev.notnull.config.Config
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -45,7 +46,7 @@ class SearxngClient(
                     }
                 }
             if (!response.status.isSuccess()) {
-                println("SearXNG HTTP ${response.status.value}: ${response.bodyAsText().take(200)}")
+                KateLog.debug { "SearXNG HTTP ${response.status.value}: ${response.bodyAsText().take(200)}" }
                 return emptyList()
             }
             val body = response.bodyAsText()
@@ -56,7 +57,7 @@ class SearxngClient(
                 .filter { it.title.isNotBlank() && it.url.isNotBlank() }
                 .take(limit)
         } catch (e: Exception) {
-            println("SearXNG falhou: ${e.message}")
+            KateLog.debug { "SearXNG falhou: ${e.message}" }
             emptyList()
         }
     }

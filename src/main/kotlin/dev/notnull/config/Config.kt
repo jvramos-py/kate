@@ -4,6 +4,9 @@ object Config {
     val botToken: String?
         get() = envOrNull("BOT_TOKEN")
 
+    val verbose: Boolean
+        get() = envOrNull("KATE_VERBOSE")?.lowercase() in setOf("1", "true", "yes", "on")
+
     /** "discord" (padrão) ou "desktop". */
     val runMode: String
         get() = env("KATE_RUN_MODE", "discord").lowercase()
@@ -32,6 +35,19 @@ object Config {
 
     val ollamaModel: String
         get() = env("OLLAMA_MODEL", "kate")
+
+    /** `ollama` (padrão) ou `google` (Google AI Studio / Gemini). */
+    val llmProvider: String
+        get() = env("KATE_LLM_PROVIDER", "google").lowercase()
+
+    val googleApiKey: String?
+        get() =
+            envOrNull("GOOGLE_API_KEY")
+                ?: envOrNull("GEMINI_API_KEY")
+                ?: envOrNull("GOOGLE_AI_STUDIO_API_KEY")
+
+    val googleModel: String
+        get() = env("GOOGLE_MODEL", "gemini-3.5-flash-lite")
 
     val ollamaSummaryModel: String
         get() = env("OLLAMA_SUMMARY_MODEL", "gemma4:e4b")

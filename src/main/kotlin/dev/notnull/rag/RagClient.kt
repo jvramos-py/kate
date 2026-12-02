@@ -1,5 +1,6 @@
 package dev.notnull.rag
 
+import dev.notnull.KateLog
 import dev.notnull.llm.OllamaClient
 import dev.notnull.llm.ResponseMode
 
@@ -23,7 +24,7 @@ class RagClient(
 
         val local =
             runCatching { localContext(question, game, limit) }.getOrElse {
-                println("Busca local falhou: ${it.message}")
+                KateLog.debug { "Busca local falhou: ${it.message}" }
                 null
             }
         if (local != null) return local
@@ -50,7 +51,7 @@ class RagClient(
                 runCatching {
                     vector.searchKnowledge(embedding, game, limit = limit + 2, minScore = 0.12)
                 }.getOrElse {
-                    println("Busca vetorial falhou: ${it.message}")
+                    KateLog.debug { "Busca vetorial falhou: ${it.message}" }
                     emptyList()
                 }
             }
@@ -59,7 +60,7 @@ class RagClient(
             runCatching {
                 vector.keywordSearch(question, game, limit = limit)
             }.getOrElse {
-                println("Busca por palavra-chave falhou: ${it.message}")
+                KateLog.debug { "Busca por palavra-chave falhou: ${it.message}" }
                 emptyList()
             }
 
