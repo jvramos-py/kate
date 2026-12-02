@@ -7,11 +7,11 @@ import dev.notnull.audio.WakeWordMatcher
 import dev.notnull.audio.WhisperClient
 import dev.notnull.avatar.AvatarWebSocketServer
 import dev.notnull.avatar.DesktopRunner
+import dev.notnull.avatar.ReloadConfigResult
 import dev.notnull.config.Config
-import dev.notnull.llm.FallbackLlmClient
-import dev.notnull.llm.GoogleAiClient
 import dev.notnull.llm.LlmClient
 import dev.notnull.llm.OllamaClient
+import dev.notnull.llm.ReloadableLlmClient
 import dev.notnull.llm.ResponseFormatter
 import dev.notnull.llm.ResponseMode
 import dev.notnull.rag.HistoryStore
@@ -28,10 +28,12 @@ import discord4j.discordjson.json.ApplicationCommandRequest
 import discord4j.gateway.intent.Intent
 import discord4j.gateway.intent.IntentSet
 import discord4j.voice.VoiceConnection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import kotlinx.coroutines.reactor.mono
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import moe.kyokobot.libdave.natives.DaveNativeBindings
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -43,18 +45,12 @@ fun main(args: Array<String>): Unit =
     runBlocking {
         KateLog.configure(args)
         val ollamaClient = OllamaClient()
-        val primary: LlmClient =
-            when (Config.llmProvider) {
-                "google", "gemini" -> GoogleAiClient()
-                else -> ollamaClient
-            }
-        val llm: LlmClient =
-            if (primary === ollamaClient) {
-                primary
-            } else {
-                FallbackLlmClient(primary, ollamaClient)
-            }
-        KateLog.info { "Kate iniciada | modo=${Config.runMode} | llm=${Config.llmProvider}" }
+        val llm = ReloadableLlmClient(ollamaClient)
+        val activeLlm = llm.currentConfig()
+        KateLog.info {
+            "Kate iniciada | modo=${Config.runMode} | llm=${activeLlm.activeProvider} | " +
+                "fallbackOllama=${activeLlm.fallbackEnabled}"
+        }
         val vectorClient = VectorClient()
         val ragClient = RagClient(ollamaClient, vectorClient)
         val whisperClient =
@@ -70,16 +66,32 @@ fun main(args: Array<String>): Unit =
         KateLog.debug { "🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS" }
 
         if (Config.runMode == "desktop") {
-            val avatar = AvatarWebSocketServer()
-            DesktopRunner(
-                llm = llm,
-                ollamaClient = ollamaClient,
-                vectorClient = vectorClient,
-                ragClient = ragClient,
-                whisperClient = whisperClient,
-                speaker = speakerService,
-                avatar = avatar,
-            ).start()
+            val avatar =
+                AvatarWebSocketServer(
+                    onReloadConfig = {
+                        val snapshot = withContext(Dispatchers.IO) { Config.reload() }
+                        val active = llm.reload(snapshot)
+                        ReloadConfigResult(
+                            provider = active.activeProvider,
+                            fallbackEnabled = active.fallbackEnabled,
+                            googleModel = active.googleModel,
+                            ollamaModel = active.ollamaModel,
+                        )
+                    },
+                )
+            try {
+                DesktopRunner(
+                    llm = llm,
+                    ollamaClient = ollamaClient,
+                    vectorClient = vectorClient,
+                    ragClient = ragClient,
+                    whisperClient = whisperClient,
+                    speaker = speakerService,
+                    avatar = avatar,
+                ).start()
+            } finally {
+                llm.close()
+            }
             return@runBlocking
         }
 

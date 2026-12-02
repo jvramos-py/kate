@@ -18,6 +18,7 @@ class EmotionAnimator {
     private val breathingNodes = mutableListOf<dynamic>()
 
     private var target = EmotionMap.Target()
+    private var expressionStrength: Float = EmotionMap.EXPRESSION_STRENGTH
     private var targetMouth = 0f
     private var currentMouth = 0f
     private var currentPitch = 0f
@@ -31,6 +32,15 @@ class EmotionAnimator {
 
     fun setEmotion(emotion: String) {
         target = EmotionMap.target(emotion)
+    }
+
+    fun setExpressionStrength(value: Float) {
+        expressionStrength = value.coerceIn(0.1f, 1.0f)
+    }
+
+    fun resetModelState() {
+        currentWeights.clear()
+        breathingNodes.clear()
     }
 
     fun setMouth(value: Float) {
@@ -109,7 +119,7 @@ class EmotionAnimator {
         if (!activeKeys.contains("blink")) activeKeys.add("blink")
 
         for (key in activeKeys) {
-            var desired = (expressions[key] ?: 0f) * EmotionMap.EXPRESSION_STRENGTH
+            var desired = (expressions[key] ?: 0f) * expressionStrength
             if (key == "aa") desired = max(desired, mouth)
             if (key == "blink") desired = max(desired, blinkValue)
 

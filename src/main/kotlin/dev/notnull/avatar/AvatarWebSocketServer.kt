@@ -3,6 +3,7 @@ package dev.notnull.avatar
 import dev.notnull.KateLog
 import dev.notnull.config.Config
 import dev.notnull.shared.AvatarState
+import dev.notnull.shared.ControlMessage
 import dev.notnull.shared.EmotionTags
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
@@ -15,16 +16,52 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.readText
 import io.ktor.websocket.send
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
 
+data class ReloadConfigResult(
+    val provider: String,
+    val fallbackEnabled: Boolean = false,
+    val googleModel: String = Config.googleModel,
+    val ollamaModel: String = Config.ollamaModel,
+)
+
+@Serializable
+data class ConfigReloadedResponse(
+    val type: String = AvatarWebSocketServer.TYPE_CONFIG_RELOADED,
+    val provider: String,
+    val fallbackEnabled: Boolean,
+    val googleModel: String,
+    val ollamaModel: String,
+)
+
+@Serializable
+private data class ConfigReloadErrorResponse(
+    val type: String = AvatarWebSocketServer.TYPE_CONFIG_RELOAD_ERROR,
+    val message: String,
+)
+
 /**
  * Servidor WebSocket consumido pelo avatar 3D (Tauri / Godot).
- * Cada mensagem enviada é um JSON: {"emotion":"happy","mouth_open":0.75}.
+ * Envia estados JSON (`{"emotion":"happy","mouth_open":0.75}`) e aceita comandos
+ * de controle como `"ping"` e `{"type":"reload_config"}`.
  */
 class AvatarWebSocketServer(
     private val host: String = Config.desktopWebSocketHost,
     private val port: Int = Config.desktopWebSocketPort,
+    private val onReloadConfig: suspend () -> ReloadConfigResult = {
+        val snapshot = Config.reload()
+        ReloadConfigResult(
+            provider = snapshot.llmProvider,
+            fallbackEnabled = snapshot.llmProvider in setOf("google", "gemini") && !snapshot.googleApiKey.isNullOrBlank(),
+            googleModel = snapshot.googleModel,
+            ollamaModel = snapshot.ollamaModel,
+        )
+    },
 ) {
     private val json =
         Json {
@@ -32,6 +69,7 @@ class AvatarWebSocketServer(
             encodeDefaults = true
         }
     private val sessions = ConcurrentHashMap.newKeySet<WebSocketSession>()
+    private val reloadMutex = Mutex()
     private var server: EmbeddedServer<*, *>? = null
     private var lastEmotion: String = EmotionTags.DEFAULT
 
@@ -45,8 +83,13 @@ class AvatarWebSocketServer(
                         KateLog.debug { "🟢 [WS] Avatar conectado: $host:$port (${sessions.size} conexão(ões))" }
                         try {
                             for (frame in incoming) {
-                                if (frame is Frame.Text && frame.readText().equals("ping", ignoreCase = true)) {
-                                    sendState(lastEmotion, 0f)
+                                if (frame is Frame.Text) {
+                                    val text = frame.readText().trim()
+                                    if (text.equals("ping", ignoreCase = true)) {
+                                        sendState(lastEmotion, 0f)
+                                    } else if (isReloadConfigMessage(text)) {
+                                        handleReloadConfig(this)
+                                    }
                                 }
                             }
                         } finally {
@@ -83,5 +126,48 @@ class AvatarWebSocketServer(
         sessions.forEach { session ->
             runCatching { session.send(payload) }.onFailure { sessions.remove(session) }
         }
+    }
+
+    private fun isReloadConfigMessage(text: String): Boolean {
+        if (!text.startsWith("{")) return false
+        val control = runCatching { json.decodeFromString<ControlMessage>(text) }.getOrNull() ?: return false
+        return control.type == ControlMessage.RELOAD_CONFIG
+    }
+
+    private suspend fun handleReloadConfig(session: WebSocketSession) {
+        try {
+            val result = reloadMutex.withLock { onReloadConfig() }
+            KateLog.info {
+                "🔄 [WS] Configuração recarregada | provider=${result.provider} | " +
+                    "fallback=${result.fallbackEnabled} | googleModel=${result.googleModel} | " +
+                    "ollamaModel=${result.ollamaModel}"
+            }
+            val payload =
+                json.encodeToString(
+                    ConfigReloadedResponse(
+                        provider = result.provider,
+                        fallbackEnabled = result.fallbackEnabled,
+                        googleModel = result.googleModel,
+                        ollamaModel = result.ollamaModel,
+                    ),
+                )
+            runCatching { session.send(payload) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            KateLog.error(e) { "❌ [WS] Falha ao recarregar configuração: ${e.message}" }
+            val payload =
+                json.encodeToString(
+                    ConfigReloadErrorResponse(
+                        message = e.message ?: "Erro ao recarregar configuração",
+                    ),
+                )
+            runCatching { session.send(payload) }
+        }
+    }
+
+    companion object {
+        const val TYPE_CONFIG_RELOADED = "config_reloaded"
+        const val TYPE_CONFIG_RELOAD_ERROR = "config_reload_error"
     }
 }

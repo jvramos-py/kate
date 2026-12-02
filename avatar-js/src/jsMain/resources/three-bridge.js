@@ -2,7 +2,7 @@
    diretamente. Aqui todas as construções viram funções simples. */
 const THREE = require('three');
 const { GLTFLoader } = require('three/examples/jsm/loaders/GLTFLoader.js');
-const { VRMLoaderPlugin } = require('@pixiv/three-vrm');
+const { VRMLoaderPlugin, VRMUtils } = require('@pixiv/three-vrm');
 const tauriCore = require('@tauri-apps/api/core');
 const tauriPath = require('@tauri-apps/api/path');
 
@@ -15,5 +15,6 @@ exports.ambientLight = (color, intensity) => new THREE.AmbientLight(color, inten
 exports.directionalLight = (color, intensity) => new THREE.DirectionalLight(color, intensity);
 exports.gltfLoader = () => new GLTFLoader();
 exports.vrmLoaderPlugin = (parser) => new VRMLoaderPlugin(parser);
+exports.deepDispose = (object3D) => VRMUtils.deepDispose(object3D);
 exports.resolveResource = (path) => tauriPath.resolveResource(path);
 exports.convertFileSrc = (path) => tauriCore.convertFileSrc(path);

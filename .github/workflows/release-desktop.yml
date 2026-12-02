@@ -1,0 +1,79 @@
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: avatar-tauri/package-lock.json
+
+      - name: Configurar Rust estável
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache do Cargo/Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: avatar-tauri/src-tauri
+
+      - name: Instalar dependências do sistema (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libssl-dev \
+            libxdo-dev
+
+      - name: Instalar dependências NPM (avatar-tauri)
+        working-directory: avatar-tauri
+        run: npm ci
+
+      - name: Build e publicação do instalador desktop (Tauri)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: avatar-tauri
+          tagName: v__VERSION__
+          releaseName: "Kate Desktop v__VERSION__"
+          releaseBody: "Instaladores multiplataforma da Kate (frontend Tauri + sidecar JVM)."
+          releaseDraft: true
+          prerelease: false

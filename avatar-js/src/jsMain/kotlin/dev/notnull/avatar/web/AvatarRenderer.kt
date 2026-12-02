@@ -19,6 +19,7 @@ class AvatarRenderer(
     private var camera: dynamic = null
     private var renderer: dynamic = null
     private var lastFrame = Date.now()
+    private var loadRequestId = 0
 
     fun start() {
         scene = ThreeBridge.scene()
@@ -52,31 +53,67 @@ class AvatarRenderer(
         window.requestAnimationFrame { frame() }
     }
 
+    fun reloadVrm() {
+        loadVrm()
+    }
+
     private fun loadVrm() {
+        val requestId = ++loadRequestId
         val loader = ThreeBridge.gltfLoader()
         loader.register { parser -> ThreeBridge.vrmLoaderPlugin(parser) }
 
-        ThreeBridge.resolveResource("resources/Kate.vrm").then({ resourcePath ->
-            val url = ThreeBridge.convertFileSrc(resourcePath)
+        TauriBridge.resolveVrmPath().then({ vrmPath ->
+            if (requestId != loadRequestId) return@then
+
+            val assetUrl = TauriBridge.convertFileSrc(vrmPath)
+            val separator = if ('?' in assetUrl) '&' else '?'
+            val cacheBustedUrl = "$assetUrl${separator}v=${Date.now().toLong()}"
+
             loader.load(
-                url,
+                cacheBustedUrl,
                 { gltf ->
-                    vrm = gltf.userData.vrm
-                    modelRoot = vrm.scene
+                    val loadedVrm = gltf.userData.vrm
+                    val loadedRoot = loadedVrm.scene
+
+                    if (requestId != loadRequestId) {
+                        runCatching { ThreeBridge.deepDispose(loadedRoot) }
+                        return@load
+                    }
+
+                    disposeCurrentModel()
+                    animator.resetModelState()
+
+                    vrm = loadedVrm
+                    modelRoot = loadedRoot
                     scene.add(modelRoot)
                     animator.applyIdlePose(vrm)
                     Status.clear()
                 },
                 { _ -> },
                 { error ->
-                    JsConsole.error("[Kate] falha ao carregar Kate.vrm", error)
-                    Status.show("Erro ao carregar o modelo Kate.vrm")
+                    if (requestId == loadRequestId) {
+                        JsConsole.error("[Kate] falha ao carregar modelo VRM ($vrmPath)", error)
+                        Status.show("Erro ao carregar o modelo VRM")
+                    }
                 },
             )
         }, { error ->
-            JsConsole.error("[Kate] recurso Kate.vrm não encontrado", error)
-            Status.show("Recurso Kate.vrm não encontrado")
+            if (requestId == loadRequestId) {
+                JsConsole.error("[Kate] falha ao resolver caminho do modelo VRM", error)
+                Status.show("Modelo VRM não encontrado")
+            }
         })
+    }
+
+    private fun disposeCurrentModel() {
+        val currentRoot = modelRoot
+        if (currentRoot != null) {
+            scene?.remove(currentRoot)
+            runCatching { ThreeBridge.deepDispose(currentRoot) }
+                .onFailure { JsConsole.warn("[Kate] erro ao descartar modelo VRM anterior", it) }
+        }
+        vrm = null
+        modelRoot = null
     }
 
     private fun aspect(): Double = window.innerWidth.toDouble() / window.innerHeight

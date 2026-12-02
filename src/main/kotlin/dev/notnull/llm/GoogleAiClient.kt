@@ -19,23 +19,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** Cliente para a API do Google AI Studio (Gemini generateContent). */
-class GoogleAiClient : LlmClient {
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-        }
-
-    private val client =
-        HttpClient(CIO) {
-            install(ContentNegotiation) {
-                json(json)
-            }
-        }
-
+class GoogleAiClient(
     private val apiKey: String =
         Config.googleApiKey
-            ?: error("Defina GOOGLE_API_KEY para usar o provedor 'google'.")
-
+            ?: error("Defina GOOGLE_API_KEY para usar o provedor 'google'."),
+    private val model: String = Config.googleModel,
+    private val client: HttpClient = createHttpClient(),
+) : LlmClient {
     override suspend fun generateResponse(
         prompt: String,
         context: String?,
@@ -45,7 +35,7 @@ class GoogleAiClient : LlmClient {
         val system = LlmPrompts.build(mode, context, knowledgeContext)
         val url =
             "https://generativelanguage.googleapis.com/v1beta/models/" +
-                "${Config.googleModel}:generateContent"
+                "$model:generateContent"
 
         return try {
             val response =
@@ -104,6 +94,20 @@ class GoogleAiClient : LlmClient {
         } catch (e: Exception) {
             throw LlmProviderException("Falha no Google AI: ${e.message}", e)
         }
+    }
+
+    companion object {
+        private val json =
+            Json {
+                ignoreUnknownKeys = true
+            }
+
+        fun createHttpClient(): HttpClient =
+            HttpClient(CIO) {
+                install(ContentNegotiation) {
+                    json(json)
+                }
+            }
     }
 }
 

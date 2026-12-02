@@ -1,20 +1,16 @@
 package dev.notnull.avatar.web
 
+import kotlinx.browser.window
+import org.w3c.dom.url.URLSearchParams
+
 fun main() {
     try {
-        JsConsole.log("[Kate] avatar Tauri iniciado")
-
-        if (!Status.webglAvailable()) {
-            Status.show("WebGL indisponível neste WebView — o avatar 3D não pode renderizar.")
-            return
+        val params = URLSearchParams(window.location.search)
+        if (params.get("view") == "settings") {
+            renderSettingsView()
+        } else {
+            startAvatarView()
         }
-
-        val animator = EmotionAnimator()
-        AvatarRenderer(animator).start()
-        AvatarClient("ws://localhost:8765") { state ->
-            animator.setEmotion(state.emotion)
-            animator.setMouth(state.mouthOpen)
-        }.connect()
     } catch (e: Throwable) {
         Status.show("Erro ao iniciar a Kate: ${e.message}")
         JsConsole.error("[Kate] falha na inicialização", e)

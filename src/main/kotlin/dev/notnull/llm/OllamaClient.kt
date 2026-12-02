@@ -30,8 +30,10 @@ class OllamaClient : LlmClient {
             }
         }
 
-    private val generateUrl = "${Config.ollamaUrl}/api/generate"
-    private val embedUrl = "${Config.ollamaUrl}/api/embed"
+    private val generateUrl: String
+        get() = "${Config.ollamaUrl}/api/generate"
+    private val embedUrl: String
+        get() = "${Config.ollamaUrl}/api/embed"
 
     suspend fun getEmbeddings(
         text: String,

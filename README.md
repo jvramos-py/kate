@@ -202,12 +202,45 @@ npm run dev
 
 O `beforeDevCommand` do Tauri já sobe o dev server do Kotlin/JS em
 `http://localhost:8081` (a porta 8080 é usada pelo SearXNG); o
-`beforeBuildCommand` gera o bundle em `avatar-js/build/dist/js/productionExecutable`.
-O VRM (`Kate.vrm`, 17 MB) fica em `avatar-tauri/src-tauri/resources/` e é carregado
-pelo protocolo de assets do Tauri — ele não entra no JAR do bot nem no bundle web.
+`beforeBuildCommand` compila o `avatar-js` em
+`avatar-js/build/dist/js/productionExecutable` e prepara o sidecar JVM
+(`kate-backend`) via task Gradle `prepareTauriSidecar`.
 
 Janela: transparente, sem borda, sempre no topo e ancorada no canto inferior
 direito, como no `main.gd`. Arraste pela janela para movê-la.
+
+#### Menu de Contexto, Bandeja e Configurações
+
+- **Menu de contexto e bandeja do sistema:** clique com o botão direito sobre o
+  avatar ou use o ícone na bandeja do sistema (*System Tray*) para abrir
+  **Configurações...**, **Resetar Posição** ou **Sair** (que também encerra o
+  processo JVM do sidecar).
+- **Janela de Configurações:** permite escolher o provedor LLM (Google AI Studio
+  ou Ollama), informar `GOOGLE_API_KEY`, definir o modelo (`GOOGLE_MODEL` /
+  `OLLAMA_MODEL`), ajustar a força das expressões faciais e importar um arquivo
+  `.vrm` customizado. As preferências e o `.vrm` importado são salvos no
+  diretório de dados da aplicação (`$APPDATA/kate/` no Windows ou
+  `~/.local/share/kate/` no Linux) e aplicados em tempo real sem reiniciar o app.
+
+> O repositório inclui um modelo `.vrm` *sample* livre por padrão em
+> `avatar-tauri/src-tauri/resources/default.vrm` (demais arquivos `*.vrm` ficam
+> ignorados no `.gitignore`). Você pode carregar o seu próprio avatar `.vrm` a
+> qualquer momento pela janela de **Configurações**.
+
+#### Empacotamento e Releases
+
+- **Build local (frontend Kotlin/JS + sidecar JVM + instalador Tauri):**
+
+  ```bash
+  cd avatar-tauri
+  npm run build
+  ```
+
+- **Build multiplataforma via GitHub Actions:** o workflow
+  `.github/workflows/release-desktop.yml` é disparado automaticamente em *push*
+  de tags `v*` (ou manualmente via `workflow_dispatch`), compilando para Linux
+  (`.deb`, `.AppImage`) e Windows (`.msi`, `.exe`) e publicando os instaladores
+  como *draft release* no GitHub.
 
 > A compilação do shell Tauri requer toolchain Rust. O Docker Compose do bot não
 > usa esse módulo. Se o WebKitGTK não habilitar WebGL/transparência no Linux,

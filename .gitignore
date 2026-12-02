@@ -50,3 +50,13 @@ avatar-tauri/src-tauri/target/
 avatar-tauri/src-tauri/capabilities/
 avatar-tauri/src-tauri/gen/
 /skills/
+kotlin-js-store/yarn.lock
+src/main/resources/main.gd
+.gitignore
+# Modelos VRM privados (apenas o modelo sample padrão é versionado)
+*.vrm
+!avatar-tauri/src-tauri/resources/default.vrm
+avatar-tauri/src-tauri/resources/backend/
+.gitignore
+src/main/resources/main.tscn
+.gitignore

@@ -36,6 +36,7 @@ external object ThreeBridge {
 
     fun gltfLoader(): dynamic
     fun vrmLoaderPlugin(parser: dynamic): dynamic
+    fun deepDispose(object3D: dynamic)
     fun resolveResource(resourcePath: String): Promise<String>
     fun convertFileSrc(filePath: String): String
 }
