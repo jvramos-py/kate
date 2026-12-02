@@ -1,0 +1,18 @@
+{
+  "name": "kate-avatar",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "@tauri-apps/api": "^2.13.0",
+    "three": "^0.187.0"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kate Avatar",
+  "version": "0.1.0",
+  "identifier": "dev.notnull.kate.avatar",
+  "build": {
+    "beforeDevCommand": {
+      "script": "./gradlew :avatar-js:jsBrowserDevelopmentRun --no-daemon",
+      "cwd": "../.."
+    },
+    "devUrl": "http://localhost:8081",
+    "beforeBuildCommand": {
+      "script": "./gradlew :avatar-js:jsBrowserDistribution --no-daemon",
+      "cwd": "../.."
+    },
+    "frontendDist": "../../avatar-js/build/dist/js/productionExecutable"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kate",
+        "width": 420,
+        "height": 620,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": true,
+        "resizable": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$RESOURCE/**"]
+      }
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [],
+    "resources": ["resources/*"]
+  }
+}

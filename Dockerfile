@@ -27,6 +27,7 @@ COPY gradlew gradle.properties settings.gradle.kts build.gradle.kts ./
 RUN ./gradlew --no-daemon --version
 
 COPY src ./src
+COPY shared ./shared
 RUN ./gradlew --no-daemon installDist
 
 # ---------- runtime ----------
