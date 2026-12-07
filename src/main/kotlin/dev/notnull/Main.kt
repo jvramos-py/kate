@@ -28,7 +28,10 @@ import discord4j.discordjson.json.ApplicationCommandRequest
 import discord4j.gateway.intent.Intent
 import discord4j.gateway.intent.IntentSet
 import discord4j.voice.VoiceConnection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.reactor.awaitSingle
 import kotlinx.coroutines.reactor.awaitSingleOrNull
 import kotlinx.coroutines.reactor.mono
@@ -60,10 +63,9 @@ fun main(args: Array<String>): Unit =
             )
         val speakerService =
             Speaker(
-                voiceModelPath = Config.piperVoicePath,
                 outputDir = Config.soundsDir,
             )
-        KateLog.debug { "🔊 [TTS] Perfil jovem ativo: 48 kHz, pitch 1.10, length-scale 0.88, loudnorm -16 LUFS" }
+        KateLog.debug { "🔊 [TTS] tiny-voca-ptbr ativo (24 kHz, loudnorm -16 LUFS)" }
 
         if (Config.runMode == "desktop") {
             var desktopRunner: DesktopRunner? = null
@@ -303,6 +305,9 @@ private fun createVoiceReceiver(
                 KateLog.error { "❌ Falha ao sintetizar voz da Kate" }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
             KateLog.error { "❌ Erro ao responder por voz: ${e.message}" }
             e.printStackTrace()
         }

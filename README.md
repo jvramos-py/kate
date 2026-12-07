@@ -1,12 +1,12 @@
 # Kate Kitty
 
-Bot de Discord com personalidade própria que conversa por texto e por voz, usa RAG sobre wikis de jogos, responde com Ollama e sintetiza a fala com Piper TTS.
+Bot de Discord com personalidade própria que conversa por texto e por voz, usa RAG sobre wikis de jogos, responde com Ollama e sintetiza a fala com tiny-voca-ptbr.
 
 ## Funcionalidades
 
 - Conversa em canais de texto quando é chamada pelo nome.
 - Entra em canais de voz com `/join` e sai com `/leave`.
-- Transcreve falas com `whisper.cpp` e responde em voz com Piper + FFmpeg.
+- Transcreve falas com `whisper.cpp` e responde em voz com tiny-voca-ptbr + FFmpeg.
 - Mantém um histórico resumido por canal/conversa no PostgreSQL.
 - Recupera contexto local com pgvector e, opcionalmente, complementa com SearXNG.
 - Base de conhecimento de Dark Souls, Elden Ring e Helldivers 2.
@@ -14,15 +14,14 @@ Bot de Discord com personalidade própria que conversa por texto e por voz, usa 
 ## Requisitos
 
 **Com Docker (recomendado):** apenas Docker + Docker Compose. A imagem já inclui JDK 21,
-Ollama, Piper, FFmpeg e `whisper-cli`.
+FFmpeg e `whisper-cli`; os modelos do Tiny-Voca e do Whisper são montados do host.
 
 **Sem Docker:**
 
 - JDK 21.
 - PostgreSQL com a extensão `pgvector`.
 - [Ollama](https://ollama.com/) com os modelos configurados.
-- [Piper TTS](https://github.com/rhasspy/piper) (`piper-tts` no `PATH`).
-- FFmpeg com o filtro `rubberband`.
+- FFmpeg.
 - [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (`whisper-cli`).
 - Opcional: [SearXNG](https://docs.searxng.org/) para busca na web.
 
@@ -44,8 +43,8 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
 
 3. Baixe os modelos que não ficam versionados no repositório:
 
-   - Piper: coloque `pt_BR-dii-high.onnx` e `pt_BR-dii-high.onnx.json` em
-     `src/main/resources/voices/`.
+   - TTS (tiny-voca): coloque `model.onnx` e `model.json` em
+     `models/tiny-voca-ptbr/` (layout canônico).
    - Whisper: coloque `ggml-base.bin` em `models/`.
 
 4. Suba o PostgreSQL com pgvector:
@@ -62,7 +61,7 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
    ```bash
    ollama create kate -f kate.mf
    ollama pull embeddinggemma
-   ollama pull qwen3.5:4b
+   ollama pull gemma4:e4b
    ```
 
 6. Rode a aplicação:
@@ -75,7 +74,7 @@ Ollama, Piper, FFmpeg e `whisper-cli`.
 
 O modo desktop roda a Kate **no host**, sem Discord, e conversa com um frontend
 3D via WebSocket. Ele reaproveita o mesmo pipeline de IA (Ollama, RAG, Whisper,
-Piper e detecção da palavra de ativação).
+tiny-voca e detecção da palavra de ativação).
 
 ```bash
 KATE_RUN_MODE=desktop ./gradlew run
@@ -163,7 +162,7 @@ Fluxo do modo desktop:
 1. microfone local (`javax.sound.sampled`, 16 kHz mono) detecta uma frase;
 2. Whisper transcreve e `WakeWordMatcher` verifica se a Kate foi chamada;
 3. Ollama + RAG geram a resposta, com tag de emoção;
-4. Piper gera o WAV e a `SourceDataLine` reproduz localmente;
+4. o TTS (tiny-voca) gera o WAV e a `SourceDataLine` reproduz localmente;
 5. o RMS de cada bloco vira `mouth_open` e é enviado ao WebSocket.
 
 > O modo desktop precisa de microfone e placa de som no host. Ele não roda
@@ -284,7 +283,7 @@ modo desktop, as três etapas principais:
 ```
 
 Para ver o pipeline completo (RAG, LLM, TTS, latências, logs do Ktor/Exposed e
-stderr do Piper/FFmpeg), use:
+stderr do FFmpeg), use:
 
 ```bash
 ./gradlew run --args="verbose"
@@ -293,12 +292,12 @@ KATE_VERBOSE=true ./gradlew run
 ```
 
 Isso também habilita os logs informativos do Ktor/Exposed e o stderr do
-Piper/FFmpeg.
+FFmpeg.
 
 ## Docker
 
-O `Dockerfile` empacota o bot com Piper, FFmpeg e `whisper-cli`. Os modelos grandes
-(`models/` e `src/main/resources/voices/`) são montados do host.
+O `Dockerfile` empacota o bot com FFmpeg e `whisper-cli`. Os modelos grandes
+(`models/`) são montados do host.
 
 1. Copie o `.env` e preencha o token:
 
@@ -390,10 +389,6 @@ Com `--write`, o valor é gravado no `.env` (ou removido, se a GPU for nativa).
 
 > No **modo host** (opção B) quem escolhe o backend é o Ollama do host. O pacote
 > oficial para Linux traz apenas ROCm, então o Vulkan não está disponível lá.
-
-> Se você já tinha o compose antigo em `lavalink/`, remova os containers antes
-> (`docker rm -f postgres kate-lavalink`) e, para reaproveitar os dados do RAG,
-> defina `POSTGRES_VOLUME=compose-amd_postgres_data` no `.env`.
 
 ### Opção B — reaproveitar serviços do host
 
@@ -575,11 +570,11 @@ src/main/kotlin/dev/notnull/
   rag/                  Ingestão, busca vetorial, Fandom/SearXNG e histórico
 src/main/java/            Patch local do PacketTransformer do Discord4J
 src/main/resources/       Logback e modelos de voz (não versionados)
-lavalink/sounds/          Pasta de áudio (TTS gerado e som de introdução)
+sounds/                   Pasta de áudio (TTS gerado e som de introdução)
 models/                   Modelos do whisper.cpp (não versionados)
 searxng/                  settings.yml usado pelo container do SearXNG
 scripts/                  Utilitários (detecção de GPU AMD)
-Dockerfile                Imagem do bot (JRE 21 + Piper + FFmpeg + whisper-cli)
+Dockerfile                Imagem do bot (JRE 21 + FFmpeg + whisper-cli)
 docker-compose*.yml       Stack completa (Postgres, Ollama, SearXNG, bot)
 ```
 

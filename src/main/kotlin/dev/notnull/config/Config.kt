@@ -27,9 +27,7 @@ data class ConfigSnapshot(
     val searxngUrl: String,
     val whisperModelPath: String,
     val whisperCliPath: String,
-    val piperVoicePath: String,
     val tinyVocaModelDir: String,
-    val ttsProvider: String,
     val soundsDir: String,
     val introSoundPath: String,
     val audioInputDevice: String? = null,
@@ -117,15 +115,8 @@ object Config {
     val whisperCliPath: String
         get() = snapshot.get().whisperCliPath
 
-    val piperVoicePath: String
-        get() = snapshot.get().piperVoicePath
-
     val tinyVocaModelDir: String
         get() = snapshot.get().tinyVocaModelDir
-
-    /** "auto" (padrão: tiny-voca-ptbr com fallback para piper) ou "piper". */
-    val ttsProvider: String
-        get() = snapshot.get().ttsProvider
 
     val soundsDir: String
         get() = snapshot.get().soundsDir
@@ -217,7 +208,7 @@ object Config {
                 ?: dotenvOrNull(envName)?.toIntOrNull()?.takeIf { it in 1..65535 }
                 ?: default
 
-        val soundsDirValue = resolveEnvOnly("KATE_SOUNDS_DIR", "lavalink/sounds")
+        val soundsDirValue = resolveEnvOnly("KATE_SOUNDS_DIR", "sounds")
         val resolvedGoogleApiKey =
             (shellOrNull("GOOGLE_API_KEY") ?: shellOrNull("GEMINI_API_KEY") ?: shellOrNull("GOOGLE_AI_STUDIO_API_KEY"))
                 ?: desktopConfig?.googleApiKey?.trim()?.takeIf { it.isNotEmpty() }
@@ -249,9 +240,7 @@ object Config {
             searxngUrl = resolveEnvOnly("SEARXNG_URL", "http://localhost:8080"),
             whisperModelPath = resolveEnvOnly("WHISPER_MODEL_PATH", "models/ggml-base.bin"),
             whisperCliPath = resolveEnvOnly("WHISPER_CLI_PATH", "/usr/bin/whisper-cli"),
-            piperVoicePath = resolveEnvOnly("PIPER_VOICE_PATH", "src/main/resources/voices/pt_BR-dii-high.onnx"),
             tinyVocaModelDir = resolveEnvOnly("KATE_TINY_VOCA_DIR", "models/tiny-voca-ptbr"),
-            ttsProvider = resolveEnvOnly("KATE_TTS_PROVIDER", "auto").lowercase(),
             soundsDir = soundsDirValue,
             introSoundPath = resolveEnvOnly("KATE_INTRO_SOUND", "$soundsDirValue/voce-nao-tem-aura.mp3"),
             audioInputDevice = resolvedAudioInputDevice,

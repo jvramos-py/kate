@@ -2,7 +2,6 @@
 .github
 .gradle
 build
-out
 .kotlin
 .idea
 .junie
@@ -10,6 +9,6 @@ out
 .env.*
 !.env.example
 models
-src/main/resources/voices
-lavalink/sounds/*.wav
+sounds/*.wav
 *.md
+!/plans/
