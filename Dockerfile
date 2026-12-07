@@ -35,19 +35,15 @@ FROM eclipse-temurin:21-jre-noble
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl ffmpeg libgomp1 python3 python3-venv tini \
- && rm -rf /var/lib/apt/lists/* \
- && python3 -m venv /opt/piper \
- && /opt/piper/bin/pip install --no-cache-dir "piper-tts==1.8.0" \
- && ln -sf /opt/piper/bin/piper /usr/local/bin/piper-tts
+      ca-certificates curl ffmpeg libgomp1 tini \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /usr/local/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=build /src/build/install/kate /app
-COPY lavalink/sounds /app/sounds
+COPY sounds /app/sounds
 
 ENV WHISPER_CLI_PATH=/usr/local/bin/whisper-cli \
     WHISPER_MODEL_PATH=/app/models/ggml-base.bin \
-    PIPER_VOICE_PATH=/app/voices/pt_BR-dii-high.onnx \
     KATE_SOUNDS_DIR=/app/sounds \
     KATE_INTRO_SOUND=/app/sounds/voce-nao-tem-aura.mp3 \
     HOME=/home/kate

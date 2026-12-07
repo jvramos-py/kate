@@ -19,9 +19,8 @@ services:
       SEARXNG_URL: http://searxng:8080
     volumes:
       - ./models:/app/models:ro
-      - ./src/main/resources/voices:/app/voices:ro
       # Opcional: mantém os WAVs gerados no host (o container roda com UID 1000)
-      # - ./lavalink/sounds:/app/sounds
+      # - ./sounds:/app/sounds
     depends_on:
       postgres:
         condition: service_healthy

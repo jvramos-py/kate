@@ -16,15 +16,13 @@ out/
 
 # Modelos e binários grandes (veja o README para baixar)
 models/
-models/tiny-voca-ptbr/
-src/main/resources/voices/
 *.onnx
 *.bin
 
 # Áudio gerado em tempo de execução
-lavalink/sounds/*.wav
-lavalink/sounds/kate_voice_*
-lavalink/sounds/josev.moraes_*
+sounds/*.wav
+sounds/kate_voice_*
+sounds/josev.moraes_*
 
 # Configuração local e segredos
 .env
@@ -58,6 +56,5 @@ src/main/resources/main.gd
 *.vrm
 !avatar-tauri/src-tauri/resources/default.vrm
 avatar-tauri/src-tauri/resources/backend/
-.gitignore
 src/main/resources/main.tscn
-.gitignore
+plans/

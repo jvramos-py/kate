@@ -1,5 +1,6 @@
 package dev.notnull.audio
 
+import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,6 +47,29 @@ class TinyVocaTest {
         val s1 = ((pcm[3].toInt() shl 8) or (pcm[2].toInt() and 0xFF)).toShort()
         assertTrue(abs(s1.toInt()) <= 32445, "Expected peak <= 32445, got $s1")
         assertTrue(s1 < -32000, "Expected peak near -32439, got $s1")
+    }
+
+    @Test
+    fun `resolveModelPaths prefers flat tiny-voca directory`() {
+        val dir = Files.createTempDirectory("tiny-voca")
+        try {
+            val nestedDir = dir.resolve("onnx")
+            Files.createDirectories(nestedDir)
+            Files.writeString(nestedDir.resolve("model.onnx"), "nested")
+            Files.writeString(nestedDir.resolve("model.json"), "{}")
+
+            val flatOnnx = dir.resolve("model.onnx")
+            val flatJson = dir.resolve("model.json")
+            Files.writeString(flatOnnx, "flat")
+            Files.writeString(flatJson, "{}")
+
+            val resolved = TinyVocaEngine.resolveModelPaths(dir.toString())
+
+            assertEquals(flatOnnx, resolved?.first)
+            assertEquals(flatJson, resolved?.second)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 
     @Test

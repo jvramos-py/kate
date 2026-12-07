@@ -41,7 +41,7 @@ Primeira release oficial da **Kate (Kate Kitty)** — assistente de IA com perso
 - **Memória de Conversa:** Resumo contínuo de histórico por canal/sessão armazenado no PostgreSQL.
 
 #### 🎙️ Pipeline de Áudio e Voz (`audio/`, `discord4j.voice`)
-- **Modo Desktop (Host):** Captura de microfone local em 16 kHz mono (`javax.sound.sampled`), detecção de palavra de ativação (*Wake Word*), transcrição via `whisper.cpp` (`whisper-cli`) e síntese de voz local com **Piper TTS** + **FFmpeg** (`rubberband`).
+- **Modo Desktop (Host):** Captura de microfone local em 16 kHz mono (`javax.sound.sampled`), detecção de palavra de ativação (*Wake Word*), transcrição via `whisper.cpp` (`whisper-cli`) e síntese de voz local com **TinyVoca** + **FFmpeg**.
 - **Modo Discord:** Interação em canais de texto quando chamada pelo nome e entrada/saída em canais de voz via `/join` e `/leave`, incluindo *patch* local de `PacketTransformer` para tratamento de pacotes RTP/Opus.
 
 #### 📚 RAG e Busca Web (`rag/`, `searxng/`)

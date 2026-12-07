@@ -20,6 +20,9 @@ import kotlin.math.roundToInt
 
 /**
  * Motor TTS 100% em Kotlin/JVM usando ONNX Runtime para o modelo `semfence/tiny-voca-ptbr`.
+ *
+ * Layout canônico dos arquivos: `models/tiny-voca-ptbr/model.onnx` e
+ * `models/tiny-voca-ptbr/model.json`.
  */
 object TinyVocaEngine {
     const val SAMPLE_RATE = 24_000
@@ -77,9 +80,10 @@ object TinyVocaEngine {
     fun resolveModelPaths(modelDir: String = Config.tinyVocaModelDir): Pair<Path, Path>? {
         val candidates =
             listOf(
-                Path.of(modelDir, "onnx", "model.onnx") to Path.of(modelDir, "onnx", "model.json"),
+                // Layout canônico: <modelDir>/model.onnx + model.json.
                 Path.of(modelDir, "model.onnx") to Path.of(modelDir, "model.json"),
-                Path.of("src/main/resources/voices/model.onnx") to Path.of("src/main/resources/voices/model.json"),
+                // Compatibilidade com o layout antigo: <modelDir>/onnx/model.onnx + model.json.
+                Path.of(modelDir, "onnx", "model.onnx") to Path.of(modelDir, "onnx", "model.json"),
             )
         return candidates.firstOrNull { (onnx, meta) ->
             Files.isRegularFile(onnx) && Files.isRegularFile(meta)
@@ -147,7 +151,11 @@ object TinyVocaEngine {
 
             val (onnxPath, jsonPath) =
                 resolveModelPaths(modelDir)
-                    ?: error("Modelo tiny-voca-ptbr não encontrado em '$modelDir' nem em 'src/main/resources/voices/'")
+                    ?: error(
+                        "Modelo tiny-voca-ptbr não encontrado. " +
+                            "Coloque model.onnx e model.json em '$modelDir/' (layout canônico) " +
+                            "ou em '$modelDir/onnx/'.",
+                    )
 
             val metadata =
                 runCatching {
